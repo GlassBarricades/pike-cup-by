@@ -1,5 +1,4 @@
-import { ActionIcon, Avatar, Button, Group, Text } from '@mantine/core'
-import { IconClipboardList, IconDeviceGamepad2, IconSettings } from '@tabler/icons-react'
+import { Avatar, Button, Group, Text } from '@mantine/core'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
 import { canManageRoles, isStaff } from '../features/auth/permissions'
@@ -15,7 +14,7 @@ export function TopBar() {
     return (
         <Group
             h={52}
-            px="md"
+            px={{ base: "xs", sm: "md" }}
             justify="space-between"
             wrap="nowrap"
             style={{
@@ -25,57 +24,26 @@ export function TopBar() {
         >
             <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
                 <BrandMark size="sm" />
-                <Text size="xs" c="dimmed" visibleFrom="sm">
+                <Text size="xs" c="dimmed" visibleFrom="md">
                     Лиги и фестивали
                 </Text>
             </Group>
 
-            <Group gap="xs" wrap="nowrap">
+            <Group gap={4} wrap="nowrap">
                 {!loading && showJudge && (
-                    <>
-                        <ActionIcon component={Link} to="/staff/console" variant="filled" color="signal" size="lg" hiddenFrom="sm" aria-label="Пульт">
-                            <IconDeviceGamepad2 size={20} />
-                        </ActionIcon>
-                        <Button
-                            component={Link}
-                            to="/staff/console"
-                            variant="filled"
-                            color="signal"
-                            size="compact-sm"
-                            leftSection={<IconDeviceGamepad2 size={16} />}
-                            visibleFrom="sm"
-                        >
-                            Пульт
-                        </Button>
-                    </>
+                    <Button component={Link} to="/staff/console" variant="filled" color="signal" size="sm" px="xs">
+                        Пульт
+                    </Button>
                 )}
                 {!loading && showStaff && (
-                    <>
-                        <ActionIcon component={Link} to="/staff" variant="subtle" color="gray" size="lg" hiddenFrom="sm" aria-label="Пульт штаба">
-                            <IconClipboardList size={20} />
-                        </ActionIcon>
-                        <Button
-                            component={Link}
-                            to="/staff"
-                            variant="subtle"
-                            color="gray"
-                            size="compact-sm"
-                            leftSection={<IconClipboardList size={16} />}
-                            visibleFrom="sm"
-                        >
-                            Штаб
-                        </Button>
-                    </>
+                    <Button component={Link} to="/staff" variant="default" size="sm" px="xs">
+                        Штаб
+                    </Button>
                 )}
                 {!loading && showAdmin && (
-                    <>
-                        <ActionIcon component={Link} to="/admin" variant="subtle" color="gray" size="lg" hiddenFrom="sm" aria-label="Пульт админа">
-                            <IconSettings size={20} />
-                        </ActionIcon>
-                        <Button component={Link} to="/admin" variant="subtle" color="gray" size="compact-sm" leftSection={<IconSettings size={16} />} visibleFrom="sm">
-                            Админ
-                        </Button>
-                    </>
+                    <Button component={Link} to="/admin" variant="default" size="sm" px="xs">
+                        Админка
+                    </Button>
                 )}
                 <ThemeToggle />
                 {!loading &&

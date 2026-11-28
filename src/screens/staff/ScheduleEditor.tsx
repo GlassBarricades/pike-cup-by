@@ -1,6 +1,7 @@
 import { Button, Group, NumberInput, Stack, Text, TextInput } from '@mantine/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import type { TournamentFormat } from '../../features/tournament/formats'
 import { saveScheduleDraft } from '../../features/tournament/api'
 import { invalidateTournamentCard, tournamentKeys } from '../../features/tournament/hooks'
 import { formatTime } from '../../features/tournament/schedule'
@@ -38,19 +39,21 @@ function kindLabel(kind: ScheduleDraft['rows'][number]['kind']): string {
 export function ScheduleEditor({
   tournamentId,
   segments,
+  format,
   disabled = false,
 }: {
   tournamentId: string
   segments: ScheduleSegment[]
+  format?: TournamentFormat
   disabled?: boolean
 }) {
   const queryClient = useQueryClient()
   const signature = segmentSignature(segments)
   const [seen, setSeen] = useState(signature)
-  const [draft, setDraft] = useState<ScheduleDraft>(() => draftFromSegments(segments))
+  const [draft, setDraft] = useState<ScheduleDraft>(() => draftFromSegments(segments, format))
   if (seen !== signature) {
     setSeen(signature)
-    setDraft(draftFromSegments(segments))
+    setDraft(draftFromSegments(segments, format))
   }
 
   const bounds = rowBounds(draft)

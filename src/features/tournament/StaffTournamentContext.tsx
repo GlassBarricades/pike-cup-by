@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTournaments } from './hooks'
 import type { Tournament } from './types'
 
@@ -24,6 +25,8 @@ const StaffTournamentContext = createContext<StaffTournamentContextValue | null>
 
 export function StaffTournamentProvider({ children }: { children: ReactNode }) {
   const { data: tournaments = [], isLoading } = useTournaments()
+  const [searchParams] = useSearchParams()
+  const requestedId = searchParams.get('tournament')
   const [selectedId, setSelectedIdState] = useState<string | null>(() =>
     localStorage.getItem(STORAGE_KEY),
   )
@@ -34,18 +37,16 @@ export function StaffTournamentProvider({ children }: { children: ReactNode }) {
     else localStorage.removeItem(STORAGE_KEY)
   }, [])
 
-  useEffect(() => {
-    if (tournaments.length === 0) return
-    const exists = selectedId && tournaments.some((t) => t.id === selectedId)
-    if (!exists) {
-      setSelectedId(tournaments[0]!.id)
-    }
-  }, [tournaments, selectedId, setSelectedId])
-
   const selected = useMemo(
-    () => tournaments.find((t) => t.id === selectedId) ?? null,
-    [tournaments, selectedId],
+    () => tournaments.find((t) => t.id === requestedId) ??
+      tournaments.find((t) => t.id === selectedId) ??
+      tournaments[0] ?? null,
+    [tournaments, requestedId, selectedId],
   )
+
+  useEffect(() => {
+    if (selected && selected.id !== selectedId) setSelectedId(selected.id)
+  }, [selected, selectedId, setSelectedId])
 
   const value = useMemo(
     () => ({

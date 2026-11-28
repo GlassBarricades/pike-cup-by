@@ -23,7 +23,7 @@ import {
   downloadXlsx,
   type ExportStandingKind,
 } from '../../features/tournament/exportStandings'
-import { getFormat, isIndividual } from '../../features/tournament/formats'
+import { getFormat, isIndividual, usesUniversalScoring, usesZones } from '../../features/tournament/formats'
 import { computeResults } from '../../features/tournament/formats/results'
 import {
   tournamentKeys,
@@ -50,7 +50,7 @@ import {
 import { EmptyState, PageHero, Panel, SectionTitle } from '../../ui'
 
 function miniTourLabel(entry: TournamentEntry | undefined, mini: MiniTour): string {
-  const tourLabel = mini.tour_number === 1 ? 'I' : 'II'
+  const tourLabel = mini.tour_number === 1 ? 'I' : mini.tour_number === 2 ? 'II' : String(mini.tour_number)
   const zone =
     mini.tour_number === 1 ? (entry?.start_zone ?? null) : oppositeZone(entry?.start_zone)
   const zonePart = zone ? ` · зона ${zone}` : ''
@@ -102,10 +102,12 @@ function slotLabel(
   draw: AthleteDraw | undefined,
   zonesOnly: boolean,
   individual: boolean,
+  zoned: boolean,
 ): string {
   if (!mini) return '—'
-  const tourLabel = mini.tour_number === 1 ? 'I' : 'II'
+  const tourLabel = mini.tour_number === 1 ? 'I' : mini.tour_number === 2 ? 'II' : String(mini.tour_number)
   const parts = [`${tourLabel} тур`, `МТ ${mini.mini_number}`]
+  if (!zoned) return parts.join(' · ')
   if (individual && draw) {
     parts.push(`зона ${draw.zone}`)
     if (!zonesOnly) parts.push(`сектор ${draw.sector}`)
@@ -141,6 +143,8 @@ export function CatchesScreen() {
 
   const format = tournament ? getFormat(tournament) : null
   const individual = format ? isIndividual(format) : false
+  const universal = format != null && usesUniversalScoring(format)
+  const zoned = !format || usesZones(format)
   const zonesOnly = Boolean(tournament?.draw_zones_only)
   const [entryId, setEntryId] = useState<string | null>(null)
   const [rosterMemberId, setRosterMemberId] = useState<string | null>(null)
@@ -152,10 +156,10 @@ export function CatchesScreen() {
   const [exporting, setExporting] = useState<string | null>(null)
 
   const individualResults = useMemo(() => {
-    if (!tournament || !individual) return null
+    if (!tournament || (!individual && !universal)) return null
     const results = computeResults({ tournament, entries, catches, miniTours, draws })
     return results.engine === 'individual' ? results : null
-  }, [tournament, individual, entries, catches, miniTours, draws])
+  }, [tournament, individual, universal, entries, catches, miniTours, draws])
 
   async function runExport(kind: ExportStandingKind, formatKind: 'pdf' | 'xlsx') {
     if (!tournament || !individualResults) return
@@ -163,12 +167,15 @@ export function CatchesScreen() {
     setExporting(key)
     try {
       const meta = buildExportMeta(tournament, kind)
+      const tourNumbers = universal ? format?.structure.tours.map((tour) => tour.number) : undefined
       const table =
         kind === 'team'
-          ? buildTeamExportTable(individualResults.teams, meta)
+          ? buildTeamExportTable(individualResults.teams, meta, tourNumbers)
           : buildAthleteExportTable(
               kind === 'juniors' ? individualResults.juniors : individualResults.athletes,
               meta,
+              tourNumbers,
+              zoned,
             )
       if (formatKind === 'pdf') await downloadPdf(table)
       else await downloadXlsx(table)
@@ -263,11 +270,11 @@ export function CatchesScreen() {
     () =>
       miniTours.map((m) => ({
         value: m.id,
-        label: individual
-          ? `${m.tour_number === 1 ? 'I' : 'II'} тур · МТ ${m.mini_number}`
+        label: individual || !zoned
+          ? `Тур ${m.tour_number} · МТ ${m.mini_number}`
           : miniTourLabel(selectedEntry, m),
       })),
-    [miniTours, selectedEntry, individual],
+    [miniTours, selectedEntry, individual, zoned],
   )
 
   const logRows = useMemo(() => {
@@ -277,7 +284,7 @@ export function CatchesScreen() {
         const entry = entryById.get(c.entry_id)
         const mini = miniById.get(c.mini_tour_id)
         const member = findMember(entry, c.roster_member_id)
-        const draw = findDraw(draws, c.roster_member_id, mini)
+        const draw = zoned ? findDraw(draws, c.roster_member_id, mini) : undefined
         const judge = authorName(authors, c.created_by)
         return { catch: c, entry, mini, member, draw, judge }
       })
@@ -313,7 +320,7 @@ export function CatchesScreen() {
         if (ma !== mb) return ma - mb
         return a.catch.created_at.localeCompare(b.catch.created_at)
       })
-  }, [catches, entryById, miniById, logFilter, draws, authors])
+  }, [catches, entryById, miniById, logFilter, draws, authors, zoned])
 
   const startEdit = (row: CatchRow) => {
     setEditingId(row.id)
@@ -342,7 +349,7 @@ export function CatchesScreen() {
         </Text>
       )}
 
-      {individual && individualResults ? (
+      {individualResults ? (
         <Stack gap="sm">
           <SectionTitle>Выгрузка итогов</SectionTitle>
           <Panel p="sm">
@@ -361,7 +368,7 @@ export function CatchesScreen() {
                     count: individualResults.juniors.length,
                   },
                 ] as const
-              ).map((item) => {
+              ).filter((item) => individual || item.kind === 'team').map((item) => {
                 const disabled = item.count === 0
                 return (
                   <Group key={item.kind} justify="space-between" wrap="wrap" gap="xs">
@@ -431,7 +438,7 @@ export function CatchesScreen() {
             description={
               individual
                 ? 'Вес пишется на спортсмена за выбранный мини-тур'
-                : selectedEntry
+                : !zoned ? 'Вес пишется на команду за выбранный мини-тур' : selectedEntry
                   ? `Для этой команды: I тур — зона ${selectedEntry.start_zone ?? '—'}, II тур — зона ${oppositeZone(selectedEntry.start_zone) ?? '—'}`
                   : 'Выберите команду — в списке появится её зона'
             }
@@ -549,7 +556,7 @@ export function CatchesScreen() {
                           </Table.Td>
                           <Table.Td>
                             <Text size="sm">
-                              {slotLabel(entry, mini, draw, zonesOnly, individual)}
+                              {slotLabel(entry, mini, draw, zonesOnly, individual, zoned)}
                             </Text>
                           </Table.Td>
                           <Table.Td ta="right" className="pc-num">

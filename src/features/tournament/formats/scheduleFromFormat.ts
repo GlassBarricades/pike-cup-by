@@ -3,7 +3,7 @@
  * Fishing slots are derived from tours; extras and move windows fill the gaps.
  */
 import type { TournamentFormat } from './types'
-import { daysCount, toursOnDay } from './capabilities'
+import { daysCount, toursOnDay, usesZones } from './capabilities'
 
 export type GeneratedScheduleRow = {
   key: string
@@ -50,7 +50,7 @@ export function generateScheduleFromFormat(format: TournamentFormat): GeneratedS
     if (day === 1) {
       rows.push({
         key: 'briefing',
-        title: 'Брифинг / жеребьёвка',
+        title: usesZones(format) ? 'Брифинг / жеребьёвка' : 'Брифинг',
         sort_order: sort,
         startMinOfDay: Math.max(0, cursor - 60),
         endMinOfDay: cursor,

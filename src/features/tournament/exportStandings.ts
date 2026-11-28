@@ -62,20 +62,19 @@ export function buildExportMeta(
 export function buildTeamExportTable(
   teams: TeamStandingRow[],
   meta: ExportMeta,
+  tourNumbers = [1, 2],
 ): ExportTable {
-  const headers = ['#', 'Команда', 'Состав', 'Т1 место', 'Т1 вес', 'Т2 место', 'Т2 вес', 'Σ мест', 'Вес']
+  const headers = ['#', 'Команда', 'Состав', ...tourNumbers.flatMap((tour) => [`Т${tour} место`, `Т${tour} вес`]), 'Σ мест', 'Вес']
   const sorted = [...teams].sort((a, b) => a.finalPlace - b.finalPlace)
   const rows = sorted.map((row) => {
-    const t1 = tourOf(row.tours, 1)
-    const t2 = tourOf(row.tours, 2)
     return [
       formatPlace(row.finalPlace),
       row.teamName,
       row.athleteNames.join(', '),
-      t1 ? formatPlace(t1.place) : '—',
-      t1 ? String(t1.weight) : '—',
-      t2 ? formatPlace(t2.place) : '—',
-      t2 ? String(t2.weight) : '—',
+      ...tourNumbers.flatMap((number) => {
+        const tour = tourOf(row.tours, number)
+        return tour ? [formatPlace(tour.place), String(tour.weight)] : ['—', '—']
+      }),
       formatPlace(row.placeSum),
       String(row.totalWeight),
     ]
@@ -86,34 +85,31 @@ export function buildTeamExportTable(
 export function buildAthleteExportTable(
   athletes: AthleteStandingRow[],
   meta: ExportMeta,
+  tourNumbers = [1, 2],
+  showZones = true,
 ): ExportTable {
   const headers = [
     '#',
     'Спортсмен',
     'Команда',
-    'Т1 место',
-    'Т1 зона',
-    'Т1 вес',
-    'Т2 место',
-    'Т2 зона',
-    'Т2 вес',
+    ...tourNumbers.flatMap((tour) => [`Т${tour} место`, ...(showZones ? [`Т${tour} зона`] : []), `Т${tour} вес`]),
     'Σ мест',
     'Вес',
   ]
   const sorted = [...athletes].sort((a, b) => a.finalPlace - b.finalPlace)
   const rows = sorted.map((row) => {
-    const t1 = tourOf(row.tours, 1)
-    const t2 = tourOf(row.tours, 2)
     return [
       formatPlace(row.finalPlace),
       row.athleteName,
       row.teamName,
-      t1 ? formatPlace(t1.place) : '—',
-      t1?.zone ?? '—',
-      t1 ? String(t1.weight) : '—',
-      t2 ? formatPlace(t2.place) : '—',
-      t2?.zone ?? '—',
-      t2 ? String(t2.weight) : '—',
+      ...tourNumbers.flatMap((number) => {
+        const tour = tourOf(row.tours, number)
+        return [
+          tour ? formatPlace(tour.place) : '—',
+          ...(showZones ? [tour?.zone ?? '—'] : []),
+          tour ? String(tour.weight) : '—',
+        ]
+      }),
       formatPlace(row.placeSum),
       String(row.totalWeight),
     ]

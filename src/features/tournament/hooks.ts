@@ -403,7 +403,7 @@ export function useZoneJudges(tournamentId: string | undefined) {
     queryKey: tournamentKeys.zoneJudges(tournamentId ?? ''),
     queryFn: () => fetchZoneJudges(tournamentId!),
     enabled: Boolean(tournamentId),
-    staleTime: STALE_UNTIL_MUTATION,
+    refetchInterval: 30_000,
   })
 }
 
@@ -412,7 +412,7 @@ export function useMyZoneAssignments(userId: string | undefined) {
     queryKey: tournamentKeys.myZoneAssignments(userId ?? ''),
     queryFn: () => fetchMyZoneAssignments(userId!),
     enabled: Boolean(userId),
-    staleTime: STALE_UNTIL_MUTATION,
+    refetchInterval: 30_000,
   })
 }
 

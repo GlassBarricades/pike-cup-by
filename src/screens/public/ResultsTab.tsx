@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import { Anchor, Box, Button, Group, Stack, Table, Text, TextInput } from '@mantine/core'
 import { Link } from 'react-router-dom'
 import { formatTournamentDate } from '../../features/tournament/date'
-import { getFormat, hasIndividualStandings } from '../../features/tournament/formats'
+import { getFormat, hasIndividualStandings, usesUniversalScoring } from '../../features/tournament/formats'
 import { computeResults } from '../../features/tournament/formats/results'
 import { getCompetitionStage, getCurrentPhase, tourNumberFromPhase } from '../../features/tournament/schedule'
 import { computeStandings, formatPlace, type StandingRow } from '../../features/tournament/scoring'
@@ -83,16 +83,16 @@ export function ResultsTab({
   const liveTour = tourNumberFromPhase(phase)
 
   const individualResults = useMemo(() => {
-    if (!hasIndividualStandings(format)) return null
+    if (!hasIndividualStandings(format) && !usesUniversalScoring(format)) return null
     return computeResults({ tournament, entries, catches, miniTours, draws })
   }, [format, tournament, entries, catches, miniTours, draws])
 
   const standings = useMemo(
     () =>
-      computeStandings(entries, catches, miniTours, {
+      usesUniversalScoring(format) ? [] : computeStandings(entries, catches, miniTours, {
         zeroPlaceIsGroupSizePlusOne: tournament.zero_place_is_group_size_plus_one,
       }),
-    [entries, catches, miniTours, tournament.zero_place_is_group_size_plus_one],
+    [format, entries, catches, miniTours, tournament.zero_place_is_group_size_plus_one],
   )
 
   const opened = useMemo(
@@ -253,20 +253,6 @@ export function ResultsTab({
     requestAnimationFrame(() => rowRefs.current.get(cheerId)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
   }
 
-  if (standings.length === 0) {
-    return <EmptyState title="Таблица пуста" description="Результаты появятся после взвешивания" />
-  }
-
-  const live = getCompetitionStage(tournament, segments, now) === 'live'
-
-  const expanded = fullscreen !== 'off'
-  const podium = rows.filter((item) => (view === 'sum' ? item.sum != null : item.zonePlace != null)).slice(0, 3)
-  const cheerInView = cheerId != null && rows.some((item) => item.row.entryId === cheerId)
-
-  const protocolRows = [...standings].sort(
-    (a, b) => a.finalPlace - b.finalPlace || a.teamName.localeCompare(b.teamName, 'ru'),
-  )
-
   if (individualResults?.engine === 'individual') {
     return (
       <IndividualResults
@@ -282,6 +268,21 @@ export function ResultsTab({
       />
     )
   }
+
+  if (standings.length === 0) {
+    return <EmptyState title="Таблица пуста" description="Результаты появятся после взвешивания" />
+  }
+
+  const live = getCompetitionStage(tournament, segments, now) === 'live'
+
+  const expanded = fullscreen !== 'off'
+  const podium = rows.filter((item) => (view === 'sum' ? item.sum != null : item.zonePlace != null)).slice(0, 3)
+  const cheerInView = cheerId != null && rows.some((item) => item.row.entryId === cheerId)
+
+  const protocolRows = [...standings].sort(
+    (a, b) => a.finalPlace - b.finalPlace || a.teamName.localeCompare(b.teamName, 'ru'),
+  )
+
 
   return (
     <>
