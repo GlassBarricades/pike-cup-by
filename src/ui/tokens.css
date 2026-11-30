@@ -14,14 +14,15 @@
   --pc-radius: 2px;
 }
 
-[data-mantine-color-scheme='light'] {
-  --pc-bg: #f4f5f7;
+:root[data-mantine-color-scheme='light'] {
+  --pc-bg: #eff5f7;
   --pc-panel: #ffffff;
-  --pc-raised: #eef0f3;
-  --pc-line: #d5d9e0;
-  --pc-text: #0b0d10;
-  --pc-muted: #5c6570;
-  --pc-live: #d21f1f;
+  --pc-raised: #e4edf1;
+  --pc-line: #c8d8e0;
+  --pc-text: #183244;
+  --pc-muted: #536b7a;
+  --pc-signal: var(--mantine-primary-color-filled);
+  --pc-live: #c62828;
 }
 
 *,
