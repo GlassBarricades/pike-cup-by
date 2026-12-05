@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Anchor, Button, Group, Stack, Text, Title } from '@mantine/core'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import { buildCatchLog, formatCatchClock } from '../../features/tournament/catchLog'
 import { setPrimaryCheer, toggleCheer, useCheer } from '../../features/tournament/cheer'
 import { useCatches, useEntries, useMiniTours, useSegments, useTournament } from '../../features/tournament/hooks'
 import { clockWeighSlot, getCurrentPhase, physicalZone, resolveMapWindow, slotTitle, teamMarkers, tourNumberFromPhase } from '../../features/tournament/schedule'
 import { computeStandings, formatPlace, type StandingRow } from '../../features/tournament/scoring'
+import { getFormat, usesZones } from '../../features/tournament/formats'
 import { formatSlipCode } from '../../features/tournament/slips'
 import { entryTeamName, type ZoneCode } from '../../features/tournament/types'
 import { useNow } from '../../features/tournament/useNow'
@@ -74,6 +75,7 @@ export function TeamLiveScreen() {
 
     if (isLoading) return <Text c="dimmed">Загрузка…</Text>
     if (!tournament) return <Text>Турнир не найден</Text>
+    if (!usesZones(getFormat(tournament))) return <Navigate to={`/tournament/${tournament.id}?tab=results`} replace />
     if (!entry) return <Text>Команда в этом турнире не найдена</Text>
 
     const liveTour = tourNumberFromPhase(phase)

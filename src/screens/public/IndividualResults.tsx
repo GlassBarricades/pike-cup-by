@@ -6,6 +6,8 @@ import {
   daysCount,
   hasIndividualStandings,
   hasTeamStandings,
+  usesUniversalScoring,
+  usesZones,
   toursByDay,
   type TournamentFormat,
 } from '../../features/tournament/formats'
@@ -31,7 +33,7 @@ function AthleteName({ row }: { row: AthleteStandingRow }) {
 
 /** Зона спортсмена для фильтра по правилам среза. */
 function athleteMatchesZone(
-  row: AthleteStandingRow,
+  row: Pick<AthleteStandingRow, 'tours'>,
   zone: ZoneCode,
   showSum: boolean,
   liveTour: number | null,
@@ -53,6 +55,7 @@ function AthleteTable({
   rowRefs,
   flashIds,
   emptyLabel,
+  zoned,
 }: {
   rows: AthleteStandingRow[]
   tourHeaders: number[]
@@ -60,6 +63,7 @@ function AthleteTable({
   rowRefs: { current: Map<string, HTMLTableRowElement> }
   flashIds: Set<string>
   emptyLabel: string
+  zoned: boolean
 }) {
   const sorted = useMemo(() => {
     if (sumOpen) return rows
@@ -128,7 +132,7 @@ function AthleteTable({
                           {formatPlace(tour.place)}
                           <Text span size="xs" c="dimmed">
                             {' '}
-                            ({tour.zone ?? '—'}) / {tour.weight}г
+                            {zoned ? `(${tour.zone ?? '—'}) ` : ''}/ {tour.weight}г
                           </Text>
                         </>
                       ) : (
@@ -179,14 +183,18 @@ export function IndividualResults({
   format?: TournamentFormat | null
 }) {
   const showTeamTab = format ? hasTeamStandings(format) : true
-  const showPersonalTab = format ? hasIndividualStandings(format) : true
+  const zoned = !format || usesZones(format)
+  const universal = format != null && usesUniversalScoring(format)
+  const entryCatch = universal && format?.participants.catchUnit === 'entry'
+  const showPersonalTab = !entryCatch && (format ? hasIndividualStandings(format) : true)
   const showJuniors = juniors.length > 0
   const multiDay = format ? daysCount(format) > 1 : false
   const dayGroups = format && multiDay ? toursByDay(format) : []
   const [tab, setTab] = useState<'team' | 'individual' | 'juniors'>(showTeamTab ? 'team' : 'individual')
   const [dayFilter, setDayFilter] = useState<number | 'all'>('all')
   const [filter, setFilter] = useState('')
-  const [zoneFilter, setZoneFilter] = useState<ZoneFilter>('all')
+  const [selectedZone, setZoneFilter] = useState<ZoneFilter>('all')
+  const zoneFilter = zoned ? selectedZone : 'all'
   const [flashIds, setFlashIds] = useState<Set<string>>(new Set())
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
   const needle = filter.trim().toLocaleLowerCase('ru')
@@ -196,7 +204,8 @@ export function IndividualResults({
   const showSum =
     catches == null || miniTours == null
       ? true
-      : isIndividualSumBoardOpen(catches, miniTours, tournamentStatus)
+      : isIndividualSumBoardOpen(catches, miniTours, tournamentStatus,
+          universal ? format?.structure.tours.map((tour) => tour.number) : undefined)
 
   const athletesById = useMemo(() => {
     const map = new Map<string, AthleteStandingRow>()
@@ -214,6 +223,7 @@ export function IndividualResults({
         if (!hit) return false
       }
       if (zoneFilter === 'all') return true
+      if (entryCatch) return athleteMatchesZone(row, zoneFilter, showSum, liveTour)
       return row.athleteIds.some((id) => {
         const athlete = athletesById.get(id)
         return athlete ? athleteMatchesZone(athlete, zoneFilter, showSum, liveTour) : false
@@ -229,7 +239,7 @@ export function IndividualResults({
       const weightB = b.tours.find((t) => t.tour === firstTour)?.weight ?? 0
       return placeA - placeB || weightB - weightA
     })
-  }, [teams, needle, showSum, zoneFilter, athletesById, liveTour])
+  }, [teams, needle, showSum, zoneFilter, athletesById, liveTour, entryCatch])
 
   const filterAthletes = (rows: AthleteStandingRow[]) =>
     rows.filter((row) => {
@@ -351,25 +361,27 @@ export function IndividualResults({
           ))}
         </Group>
       ) : null}
-      <Group gap={6} wrap="wrap">
-        {(
-          [
-            ['all', 'Все'],
-            ['A', 'A'],
-            ['B', 'B'],
-          ] as const
-        ).map(([value, label]) => (
-          <Button
-            key={value}
-            size="xs"
-            variant={zoneFilter === value ? 'filled' : 'default'}
-            color={value === 'A' ? 'zoneA' : value === 'B' ? 'zoneB' : undefined}
-            onClick={() => setZoneFilter(value)}
-          >
-            {label === 'Все' ? 'Все' : `Зона ${label}`}
-          </Button>
-        ))}
-      </Group>
+      {zoned && (
+        <Group gap={6} wrap="wrap">
+          {(
+            [
+              ['all', 'Все'],
+              ['A', 'A'],
+              ['B', 'B'],
+            ] as const
+          ).map(([value, label]) => (
+            <Button
+              key={value}
+              size="xs"
+              variant={zoneFilter === value ? 'filled' : 'default'}
+              color={value === 'A' ? 'zoneA' : value === 'B' ? 'zoneB' : undefined}
+              onClick={() => setZoneFilter(value)}
+            >
+              {label === 'Все' ? 'Все' : `Зона ${label}`}
+            </Button>
+          ))}
+        </Group>
+      )}
       <Group gap="xs" align="flex-end" wrap="wrap">
         <TextInput
           placeholder="Поиск"
@@ -466,6 +478,7 @@ export function IndividualResults({
           rowRefs={rowRefs}
           flashIds={flashIds}
           emptyLabel={emptyLabel}
+          zoned={zoned}
         />
       ) : (
         <AthleteTable
@@ -475,6 +488,7 @@ export function IndividualResults({
           rowRefs={rowRefs}
           flashIds={flashIds}
           emptyLabel={emptyLabel}
+          zoned={zoned}
         />
       )}
     </Stack>

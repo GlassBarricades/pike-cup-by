@@ -1,8 +1,7 @@
 import { Button, Stack, Text, UnstyledButton } from '@mantine/core'
-import { IconClipboardList, IconLogout, IconSettings } from '@tabler/icons-react'
-import { Link, NavLink as RouterNavLink, useLocation, useNavigate } from 'react-router-dom'
+import { IconLogout } from '@tabler/icons-react'
+import { NavLink as RouterNavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
-import { canManageRoles, isStaff } from '../features/auth/permissions'
 import { useShowLiveNav } from '../features/tournament/hooks'
 import { getNavItems, isNavActive } from './navItems'
 
@@ -58,17 +57,6 @@ export function SideRail() {
                         </UnstyledButton>
                     )
                 })}
-
-                {isStaff(role) && role !== 'judge' && (
-                    <Button component={Link} to="/staff" variant="subtle" color="gray" justify="flex-start" leftSection={<IconClipboardList size={18} />} mt="md">
-                        Пульт штаба
-                    </Button>
-                )}
-                {canManageRoles(role) && (
-                    <Button component={Link} to="/admin" variant="subtle" color="gray" justify="flex-start" leftSection={<IconSettings size={18} />}>
-                        Пульт админа
-                    </Button>
-                )}
             </Stack>
 
             {user && (

@@ -6,6 +6,7 @@ import {
   getFormat,
   hasIndividualStandings,
   showSpectatorRulesHint,
+  usesUniversalScoring,
 } from '../../features/tournament/formats'
 import { formatPlace } from '../../features/tournament/scoring'
 import { physicalZone } from '../../features/tournament/schedule'
@@ -94,7 +95,7 @@ export function V2Table() {
     return sorted
   }, [story, effectiveMode, cheer, tour, query, sumBoardOpen])
 
-  if (hasIndividualStandings(format) && results.engine === 'individual') {
+  if ((hasIndividualStandings(format) || usesUniversalScoring(format)) && results.engine === 'individual') {
     return (
       <IndividualResults
         teams={results.teams}

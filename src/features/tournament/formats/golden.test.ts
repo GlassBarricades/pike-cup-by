@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { BOOR_INDIVIDUAL_TEAM_FORMAT, PIKECUP_FORMAT } from './presets'
 import { computeResults } from './results'
+import { tournamentFormatSchema } from './types'
 import { computeStandings } from './pikecup/scoring'
 import { computeIndividualResults } from './individual/scoring'
 import { buildIndividualRace } from './individual/race'
@@ -295,4 +296,69 @@ describe('golden: BOOR individual results', () => {
     expect(race.standings.length).toBeGreaterThan(0)
     expect(race.matrix.length).toBeGreaterThan(0)
   })
+})
+
+it('includes a third tour in custom team standings while keeping legacy PikeCup scoring', () => {
+  const entries = [pikeEntry('a', 'Alpha', 'A'), pikeEntry('b', 'Beta', 'A')]
+  const miniTours = [...pikeMinis, { ...pikeMinis[0], id: 't3m1', tour_number: 3 }]
+  const caught = (entryId: string, miniTourId: string, weight: number): CatchRow => ({
+    id: `${entryId}-${miniTourId}`,
+    tournament_id: 't1',
+    entry_id: entryId,
+    roster_member_id: null,
+    mini_tour_id: miniTourId,
+    weight_grams: weight,
+    created_by: null,
+    created_at: '',
+  })
+  const catches = [
+    caught('a', 't1m1', 1000),
+    caught('b', 't2m1', 900),
+    caught('b', 't3m1', 1500),
+  ]
+  const legacy = computeResults({ tournament: PIKECUP_FORMAT, entries, catches, miniTours })
+  expect(legacy).toEqual({
+    engine: 'pikecup',
+    teams: computeStandings(entries, catches.slice(0, 2), miniTours),
+    athletes: [],
+    juniors: [],
+  })
+  const tournament = {
+    ...PIKECUP_FORMAT,
+    structure: { ...PIKECUP_FORMAT.structure, tours: [1, 2, 3].map((number) => ({ number, day: 1, minis: 1 })) },
+    scoring: { ...PIKECUP_FORMAT.scoring, algorithm: 'universal' as const, group: 'tour' as const },
+  }
+  const before = computeResults({ tournament, entries, catches: catches.slice(0, 2), miniTours })
+  expect(before.teams[0].entryId).toBe('a')
+  const after = computeResults({ tournament, entries, catches, miniTours })
+  expect(after.teams[0]).toMatchObject({
+    entryId: 'b',
+    totalWeight: 2400,
+    tours: [{ tour: 1 }, { tour: 2 }, { tour: 3, weight: 1500, place: 1 }],
+  })
+})
+
+it('ranks a custom tournament without zones as one group even with old zone assignments', () => {
+  const format = tournamentFormatSchema.parse({
+    ...PIKECUP_FORMAT,
+    structure: { ...PIKECUP_FORMAT.structure, zones: [], zoneRotation: 'fixed' },
+    scoring: { ...PIKECUP_FORMAT.scoring, algorithm: 'universal', group: 'tour' },
+    draw: { ...PIKECUP_FORMAT.draw, method: 'none', zonesOnly: false },
+  })
+  const entries = [pikeEntry('a', 'Alpha', 'A'), pikeEntry('b', 'Beta', 'B')]
+  const catches: CatchRow[] = entries.map((entry, index) => ({
+    id: entry.id,
+    tournament_id: entry.tournament_id,
+    entry_id: entry.id,
+    roster_member_id: null,
+    mini_tour_id: 't1m1',
+    weight_grams: 1000 - index * 100,
+    created_by: null,
+    created_at: '',
+  }))
+  const result = computeResults({ tournament: format, entries, catches, miniTours: pikeMinis })
+  expect(result.teams).toMatchObject([
+    { entryId: 'a', tours: [{ zone: null, place: 1 }, { zone: null }] },
+    { entryId: 'b', tours: [{ zone: null, place: 2 }, { zone: null }] },
+  ])
 })

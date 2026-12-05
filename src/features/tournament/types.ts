@@ -249,7 +249,7 @@ export type ZoneJudgeRow = {
   id: string
   tournament_id: string
   user_id: string
-  zone: ZoneCode
+  zone: ZoneCode | null
   weighing_completed_at?: string | null
   created_at: string
   profile?: { id: string; full_name: string | null; role: string }
@@ -260,7 +260,7 @@ export type ZoneJudgeAssignment = {
   id: string
   tournament_id: string
   user_id: string
-  zone: ZoneCode
+  zone: ZoneCode | null
   tournament: Tournament
 }
 
