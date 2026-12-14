@@ -1,3 +1,4 @@
+import { TourProtocolEditor } from '../staff/TourProtocolEditor'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Group, SegmentedControl, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
@@ -495,6 +496,13 @@ export function IndividualConsole({
   return (
     <div className={`pc-judge-console ${swipeLocked ? 'pc-judge-console--locked' : ''}`}>
       <Stack gap="sm" className="pc-judge-console-header">
+        {!isOrg && !weighingDone && (activeTournament.status === 'published' || activeTournament.status === 'live') && (
+          <details>
+            <summary>Внести итоги тура</summary>
+            <TourProtocolEditor tournament={activeTournament} judgeZone={zone} />
+          </details>
+        )}
+
         {closed && (
           <Text size="sm" c="dimmed">
             Турнир завершён. Взвешивание закрыто до перезапуска.
@@ -611,21 +619,23 @@ export function IndividualConsole({
               : null}
           </Text>
         )}
-        <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
-          <Text size="xs" c={weighLabel ? undefined : 'dimmed'} lineClamp={2}>
-            {weighLabel ? `Запишется в ${weighLabel}` : 'Сейчас некуда записать улов'}
-          </Text>
-          <Button
-            size="compact-xs"
-            variant={stepState.back ? 'filled' : 'default'}
-            color={stepState.back ? 'signal' : undefined}
-            disabled={!canStepBack}
-            onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
-            style={{ flexShrink: 0 }}
-          >
-            это ещё прошлый
-          </Button>
-        </Group>
+        {panel === 'console' && weighMiniId && (
+          <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+            <Text size="xs" lineClamp={2}>
+              {`Запишется в ${weighLabel}`}
+            </Text>
+            <Button
+              size="compact-xs"
+              variant={stepState.back ? 'filled' : 'default'}
+              color={stepState.back ? 'signal' : undefined}
+              disabled={!canStepBack}
+              onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
+              style={{ flexShrink: 0 }}
+            >
+              Предыдущий мини-тур
+            </Button>
+          </Group>
+        )}
 
         {zoned && myZones.length > 1 && (
           <SegmentedControl
@@ -664,55 +674,68 @@ export function IndividualConsole({
       >
         <section className="pc-judge-panel">
           <Stack gap="sm" h="100%">
-            <TextInput
-              placeholder="Поиск спортсмена"
-              leftSection={<IconSearch size={18} />}
-              value={search}
-              onChange={(e) => setSearch(e.currentTarget.value)}
-              size="md"
-            />
-            <div className="pc-judge-team-grid">
-              {athletes.length === 0 ? (
-                <Text c="dimmed" size="sm" ta="center" py="xl">
-                  {weighTarget.slot
-                    ? (zoned ? `Нет спортсменов в зоне ${zone} на этот мини-тур` : 'Нет спортсменов на этот мини-тур')
-                    : 'Сейчас некуда записать улов'}
+            {!weighMiniId ? (
+              <Stack gap="xs" align="start">
+                <Text size="sm" c="dimmed">
+                  {inputLocked ? (closed ? 'Турнир завершён. Запись уловов закрыта.' : 'Взвешивание завершено.')
+                    : tourMinis.length ? 'Сейчас нет мини-тура для быстрой записи.'
+                      : 'В этом туре нет мини-туров. Проверьте расписание.'}
                 </Text>
-              ) : (
-                athletes.map((row) => (
-                  <UnstyledButton
-                    key={row.member.id}
-                    className={`pc-judge-team-btn ${row.weight > 0 ? 'pc-judge-team-btn--done' : ''}`}
-                    onClick={() => {
-                      if (inputLocked) return
-                      setEditingMiniTourId(null)
-                      setEditingMemberId(row.member.id)
-                    }}
-                  >
-                    <Text fw={800} size="md" lineClamp={2} ta="center">
-                      {row.member.full_name_snapshot}
-                      {row.member.is_junior ? ' · Юн.' : ''}
+                {!inputLocked && tourMinis.length > 0 && (
+                  <Button color="signal" onClick={() => goToPanel('results')}>Добавить улов вручную</Button>
+                )}
+              </Stack>
+            ) : (
+              <>
+                <TextInput
+                  placeholder="Поиск спортсмена"
+                  leftSection={<IconSearch size={18} />}
+                  value={search}
+                  onChange={(e) => setSearch(e.currentTarget.value)}
+                  size="md"
+                />
+                <div className="pc-judge-team-grid">
+                  {athletes.length === 0 ? (
+                    <Text c="dimmed" size="sm" ta="center" py="xl">
+                      {zoned ? `Нет спортсменов в зоне ${zone} на этот мини-тур` : 'Нет спортсменов на этот мини-тур'}
                     </Text>
-                    <Text size="xs" c="dimmed" ta="center" mt={2} lineClamp={1}>
-                      {!zoned || activeTournament.draw_zones_only
-                        ? row.teamName
-                        : `${row.teamName} · сектор ${row.sector || '—'}`}
-                    </Text>
-                    <Text
-                      className="pc-tabular"
-                      size="sm"
-                      c={row.weight > 0 ? 'signal' : 'dimmed'}
-                      mt={4}
-                      ta="center"
-                    >
-                      {row.weight > 0
-                        ? `${row.weight} г${row.rows.length > 1 ? ` · ${row.rows.length}` : ''}`
-                        : '—'}
-                    </Text>
-                  </UnstyledButton>
-                ))
-              )}
-            </div>
+                  ) : (
+                    athletes.map((row) => (
+                      <UnstyledButton
+                        key={row.member.id}
+                        className={`pc-judge-team-btn ${row.weight > 0 ? 'pc-judge-team-btn--done' : ''}`}
+                        onClick={() => {
+                          if (inputLocked) return
+                          setEditingMiniTourId(null)
+                          setEditingMemberId(row.member.id)
+                        }}
+                      >
+                        <Text fw={800} size="md" lineClamp={2} ta="center">
+                          {row.member.full_name_snapshot}
+                          {row.member.is_junior ? ' · Юн.' : ''}
+                        </Text>
+                        <Text size="xs" c="dimmed" ta="center" mt={2} lineClamp={1}>
+                          {!zoned || activeTournament.draw_zones_only
+                            ? row.teamName
+                            : `${row.teamName} · сектор ${row.sector || '—'}`}
+                        </Text>
+                        <Text
+                          className="pc-tabular"
+                          size="sm"
+                          c={row.weight > 0 ? 'signal' : 'dimmed'}
+                          mt={4}
+                          ta="center"
+                        >
+                          {row.weight > 0
+                            ? `${row.weight} г${row.rows.length > 1 ? ` · ${row.rows.length}` : ''}`
+                            : '—'}
+                        </Text>
+                      </UnstyledButton>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
           </Stack>
         </section>
 

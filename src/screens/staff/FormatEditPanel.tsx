@@ -24,7 +24,7 @@ import {
   type TournamentFormat,
 } from '../../features/tournament/formats'
 import { slugifyLeagueName } from '../../features/tournament/leagueLabels'
-import { invalidateTournamentCard, invalidateTournamentLists, useCatches, useSegments, useZoneJudges } from '../../features/tournament/hooks'
+import { invalidateTournamentCard, invalidateTournamentLists, useCatches, useSegments, useTourProtocol, useZoneJudges } from '../../features/tournament/hooks'
 import type { Tournament } from '../../features/tournament/types'
 import { Panel, SectionTitle } from '../../ui'
 import { FormatSettingsFields } from './FormatSettingsFields'
@@ -39,25 +39,22 @@ export function FormatEditPanel({ tournament }: { tournament: Tournament }) {
   const { data: dbPresets = [] } = useFormatPresets()
   const createPreset = useCreateFormatPreset()
   const updatePreset = useUpdateFormatPreset()
-  const locked = catches.length > 0
+  const protocol = useTourProtocol(tournament.id)
+  const locked = catches.length > 0 || !protocol.isSuccess || protocol.data.length > 0
+  const currentPreset = tournament.format_preset_id ?? FORMAT_PRESETS.find((preset) =>
+    diffFormatPaths(tournament.format, preset.format).length === 0)?.id ?? CUSTOM
   const [draft, setDraft] = useState<TournamentFormat>(() => cloneFormat(tournament.format))
-  const [presetId, setPresetId] = useState<string>(tournament.format_preset_id ?? CUSTOM)
+  const [presetId, setPresetId] = useState<string>(currentPreset)
   const [showNewPreset, setShowNewPreset] = useState(false)
   const [newPresetName, setNewPresetName] = useState('')
   const [newPresetSlug, setNewPresetSlug] = useState('')
 
-  const presetOptions = useMemo(() => {
-    if (dbPresets.length > 0) {
-      return [
-        ...dbPresets.map((p) => ({ value: p.id, label: p.name })),
-        { value: CUSTOM, label: 'Свой' },
-      ]
-    }
-    return [
-      ...FORMAT_PRESETS.map((p) => ({ value: p.id, label: p.label })),
-      { value: CUSTOM, label: 'Свой' },
-    ]
-  }, [dbPresets])
+  const presetOptions = [
+    ...dbPresets.map((p) => ({ value: p.id, label: p.name })),
+    ...FORMAT_PRESETS.filter((p) => currentPreset === p.id || !dbPresets.some((row) => row.slug === p.id))
+      .map((p) => ({ value: p.id, label: p.label })),
+    { value: CUSTOM, label: 'Свой' },
+  ]
 
   const selectedDbPreset = useMemo(
     () => dbPresets.find((p) => p.id === presetId) ?? null,
@@ -77,8 +74,8 @@ export function FormatEditPanel({ tournament }: { tournament: Tournament }) {
 
   useEffect(() => {
     setDraft(cloneFormat(tournament.format))
-    setPresetId(tournament.format_preset_id ?? CUSTOM)
-  }, [tournament.id, tournament.format, tournament.format_preset_id])
+    setPresetId(currentPreset)
+  }, [tournament.id, tournament.format, currentPreset])
 
   const summary = useMemo(() => formatSummary(draft), [draft])
 

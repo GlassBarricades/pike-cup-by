@@ -203,6 +203,18 @@ export type TournamentRosterMember = {
   draw_slip?: DrawSlip | null
 }
 
+export type TourProtocolResult = {
+  id: string
+  tournament_id: string
+  tour_number: number
+  entry_id: string
+  roster_member_id: string | null
+  weight_grams: number
+  fish_count: number
+  created_by: string | null
+  updated_by: string | null
+}
+
 export type CatchRow = {
   id: string
   tournament_id: string

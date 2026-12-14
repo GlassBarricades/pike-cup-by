@@ -1,3 +1,4 @@
+import type { TourProtocolResult } from '../../types'
 import { entryTeamName, type CatchRow, type MiniTour, type TournamentEntry, type ZoneCode } from '../../types'
 
 export type StandingRow = {
@@ -107,13 +108,14 @@ export function computeStandings(
   catches: CatchRow[],
   miniTours: MiniTour[],
   options?: StandingsOptions,
+  protocol: TourProtocolResult[] = [],
 ): StandingRow[] {
   const zeroPlacePlusOne = options?.zeroPlaceIsGroupSizePlusOne !== false
   const active = entries.filter((e) => e.status === 'registered' || e.status === 'confirmed')
 
   const withWeights: Weighted[] = active.map((entry) => {
-    const tour1Weight = weightByTour(entry.id, 1, catches, miniTours)
-    const tour2Weight = weightByTour(entry.id, 2, catches, miniTours)
+    const tour1Weight = protocol.find((row) => row.entry_id === entry.id && row.roster_member_id === null && row.tour_number === 1)?.weight_grams ?? weightByTour(entry.id, 1, catches, miniTours)
+    const tour2Weight = protocol.find((row) => row.entry_id === entry.id && row.roster_member_id === null && row.tour_number === 2)?.weight_grams ?? weightByTour(entry.id, 2, catches, miniTours)
     const { zoneAWeight, zoneBWeight } = zoneWeights(entry.start_zone, tour1Weight, tour2Weight)
     return {
       entry,

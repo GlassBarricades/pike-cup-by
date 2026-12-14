@@ -37,6 +37,7 @@ export function resolveSlipPackForFormat(format: TournamentFormat): SlipPackMeta
   if (format.draw.method === 'none') return null
   const byId = resolveSlipPack(format.draw.slipPackId)
   if (byId) return byId
+  if (format.scoring.algorithm === 'universal' && format.draw.method === 'manual' && format.draw.zonesOnly) return null
   // Legacy fallback by draw level
   if (format.draw.level === 'entry') return REGISTRY.pikecup ?? null
   if (format.draw.level === 'athlete') return REGISTRY.boor ?? null

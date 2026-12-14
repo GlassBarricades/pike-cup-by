@@ -117,6 +117,18 @@ export function buildAthleteExportTable(
   return { headers, rows, meta }
 }
 
+export function withProtocolFishCount(
+  table: ExportTable,
+  counts: (number | null)[][],
+  tourNumbers: number[],
+): ExportTable {
+  return {
+    ...table,
+    headers: [...table.headers, ...tourNumbers.map((tour) => `Т${tour} рыб`)],
+    rows: table.rows.map((row, index) => [...row, ...(counts[index] ?? []).map((count) => count == null ? '—' : String(count))]),
+  }
+}
+
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

@@ -3,7 +3,7 @@ import { Anchor, Button, Group, Stack, Text, Title } from '@mantine/core'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { buildCatchLog, formatCatchClock } from '../../features/tournament/catchLog'
 import { setPrimaryCheer, toggleCheer, useCheer } from '../../features/tournament/cheer'
-import { useCatches, useEntries, useMiniTours, useSegments, useTournament } from '../../features/tournament/hooks'
+import { useCatches, useEntries, useMiniTours, useSegments, useTournament, useTourProtocol } from '../../features/tournament/hooks'
 import { clockWeighSlot, getCurrentPhase, physicalZone, resolveMapWindow, slotTitle, teamMarkers, tourNumberFromPhase } from '../../features/tournament/schedule'
 import { computeStandings, formatPlace, type StandingRow } from '../../features/tournament/scoring'
 import { getFormat, usesZones } from '../../features/tournament/formats'
@@ -35,6 +35,7 @@ export function TeamLiveScreen() {
     const { data: catches = [] } = useCatches(tournament?.id)
     const { data: miniTours = [] } = useMiniTours(tournament?.id)
     const { data: segments = [] } = useSegments(tournament?.id)
+    const { data: protocol } = useTourProtocol(tournament?.id)
     const now = useNow(1_000)
 
     const entry = entries.find((item) => item.id === entryId)
@@ -52,9 +53,9 @@ export function TeamLiveScreen() {
             tournament
                 ? computeStandings(entries, catches, miniTours, {
                       zeroPlaceIsGroupSizePlusOne: tournament.zero_place_is_group_size_plus_one,
-                  })
+                  }, protocol)
                 : [],
-        [tournament, entries, catches, miniTours]
+        [tournament, entries, catches, miniTours, protocol]
     )
     const standing = standings.find((row) => row.entryId === entry?.id)
     const log = useMemo(() => buildCatchLog(entries, catches, miniTours).filter((row) => row.entryId === entryId), [entries, catches, miniTours, entryId])
@@ -76,6 +77,7 @@ export function TeamLiveScreen() {
     if (isLoading) return <Text c="dimmed">Загрузка…</Text>
     if (!tournament) return <Text>Турнир не найден</Text>
     if (!usesZones(getFormat(tournament))) return <Navigate to={`/tournament/${tournament.id}?tab=results`} replace />
+    if (protocol?.length || getFormat(tournament).scoring.algorithm === 'universal') return <Navigate to={`/tournament/${tournament.id}?tab=results`} replace />
     if (!entry) return <Text>Команда в этом турнире не найдена</Text>
 
     const liveTour = tourNumberFromPhase(phase)

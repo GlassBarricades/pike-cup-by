@@ -3,11 +3,11 @@ import {Link, Outlet, useLocation, useNavigate} from 'react-router-dom'
 import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {useAuth} from '../features/auth/AuthProvider'
 import {canManageRoles, canManageTournament} from '../features/auth/permissions'
-import {getFormat, legacyDrawMode} from '../features/tournament/formats'
+import {getFormat, legacyDrawMode, safeParseFormat} from '../features/tournament/formats'
 import {slipPackIdForFormat} from '../features/tournament/slipPacks'
 import {formatTournamentDate} from '../features/tournament/date'
 import {deleteTournament, updateTournamentMeta} from '../features/tournament/api'
-import {invalidateTournamentCard, invalidateTournamentLists, useSegments} from '../features/tournament/hooks'
+import {invalidateTournamentCard, invalidateTournamentLists, useSegments, useEntries, useMiniTours, useTourProtocol, useCatches} from '../features/tournament/hooks'
 import {fishingScheduleReady} from '../features/tournament/scheduleEdit'
 import {StatusBadge} from '../ui/StatusBadge'
 import {StaffTournamentProvider, useStaffTournament,} from '../features/tournament/StaffTournamentContext'
@@ -35,16 +35,31 @@ function StaffChrome() {
   const inTournament = ['/staff/overview', '/staff/tournament', '/staff/entries', '/staff/draw', '/staff/catches'].includes(pathname)
   const currentTournament = isOrg && inTournament && !isCreating ? selected : null
   const tournamentFormat = currentTournament ? getFormat(currentTournament) : null
+  const drawsEnabled = tournamentFormat != null && legacyDrawMode(tournamentFormat) !== 'none'
+  const isDrawPrint = pathname === '/staff/tournament' && params.get('tab') === 'slips'
   const activeSection = pathname === '/staff/catches' ? 'results'
-    : pathname === '/staff/entries' || pathname === '/staff/draw' || params.get('tab') === 'slips' ? 'people'
-      : 'prepare'
+    : pathname === '/staff/draw' || isDrawPrint ? 'draw'
+      : pathname === '/staff/entries' ? 'people' : 'prepare'
 
   const draft = currentTournament?.status === 'draft' ? currentTournament : null
-  const segments = useSegments(draft?.id)
+  const segments = useSegments(currentTournament?.id)
+  const minis = useMiniTours(currentTournament?.id)
+  const entries = useEntries(currentTournament?.id)
+  const protocol = useTourProtocol(currentTournament?.id)
+  const catches = useCatches(currentTournament?.id)
+  const hasFormat = currentTournament != null && safeParseFormat(currentTournament.format).success
+  const scheduleReady = tournamentFormat != null && segments.isSuccess && minis.isSuccess &&
+    fishingScheduleReady(segments.data, tournamentFormat) &&
+    tournamentFormat.structure.tours.every((tour) =>
+      Array.from({ length: tour.minis }, (_, index) => index + 1).every((number) =>
+        minis.data.some((mini) => mini.tour_number === tour.number && mini.mini_number === number)))
+  const hasEntries = entries.isSuccess && entries.data.some((entry) => entry.status === 'registered' || entry.status === 'confirmed')
+  const hasResults = Boolean(protocol.data?.length || catches.data?.length)
+  const failedPrep = [entries, segments, minis, catches, protocol].some((query) => query.isError)
   const missing = draft ? [
     ...(!draft.name.trim() || !draft.event_date || !draft.location.trim() ? ['Основное'] : []),
-    ...(!draft.format ? ['Формат'] : []),
-    ...(segments.isSuccess && !fishingScheduleReady(segments.data, getFormat(draft)) ? ['Расписание'] : []),
+    ...(!hasFormat ? ['Формат'] : []),
+    ...(segments.isSuccess && minis.isSuccess && !scheduleReady ? ['Расписание'] : []),
   ] : []
   const publish = useMutation({
     mutationFn: (id: string) => updateTournamentMeta(id, {status: 'published'}),
@@ -140,7 +155,7 @@ function StaffChrome() {
                     <Button
                       color="signal"
                       loading={publish.isPending && publish.variables === draft.id}
-                      disabled={!segments.isSuccess || missing.length > 0}
+                      disabled={!scheduleReady || missing.length > 0}
                       onClick={() => publish.mutate(draft.id)}
                     >
                       Опубликовать
@@ -163,42 +178,32 @@ function StaffChrome() {
               {remove.isError && remove.variables === currentTournament.id && (
                 <Text size="sm" c="red">{remove.error.message}</Text>
               )}
-              <Group component="nav" aria-label="Разделы турнира" gap={6} grow>
+              <Group component="nav" aria-label="Шаги турнира" gap={6}>
                 {[
-                  {key: 'prepare', label: 'Настройки', to: '/staff/overview'},
-                  {key: 'people', label: 'Участники', to: '/staff/entries'},
-                  {key: 'results', label: 'Результаты', to: '/staff/catches'},
-                ].map(({key, label, to}) => (
-                  <Button
-                    key={key}
-                    component={Link}
-                    to={`${to}${to.includes('?') ? '&' : '?'}tournament=${currentTournament.id}`}
-                    aria-current={key === activeSection ? 'page' : undefined}
-                    color={key === activeSection ? 'signal' : 'gray'}
-                    variant={key === activeSection ? 'light' : 'subtle'}
-                    size="compact-sm"
-                    mih={44}
-                  >
-                    {label}
-                  </Button>
-                ))}
+                  {key: 'prepare', label: 'Турнир и формат', to: '/staff/tournament?tab=card', available: true},
+                  {key: 'people', label: 'Участники', to: '/staff/entries', available: hasFormat},
+                  ...(drawsEnabled ? [{key: 'draw', label: 'Жеребьёвка', to: '/staff/draw', available: true}] : []),
+                  {key: 'results', label: 'Ввод результатов', to: '/staff/catches', available: hasFormat && hasEntries},
+                  {key: 'protocol', label: 'Протокол', to: `/tournament/${currentTournament.id}?tab=results&protocol=1`, available: hasResults},
+                ].map(({key, label, to, available}) => {
+                  const common = { size: 'sm' as const, mih: 44, styles: { label: { textTransform: 'none' as const, letterSpacing: 'normal' } },
+                    color: key === activeSection ? 'signal' : 'gray',
+                    variant: key === activeSection ? 'light' : 'subtle' }
+                  return available ? (
+                    <Button key={key} {...common} component={Link}
+                      to={`${to}${to.includes('?') ? '&' : '?'}tournament=${currentTournament.id}`}
+                      aria-current={key === activeSection ? 'page' : undefined}>{label}</Button>
+                  ) : <Button key={key} {...common} disabled>{label}</Button>
+                })}
               </Group>
-              {activeSection === 'people' && tournamentFormat && legacyDrawMode(tournamentFormat) !== 'none' && (
-                <Group gap="sm">
-                  <Anchor component={Link} to={`/staff/entries?tournament=${currentTournament.id}`}
-                          size="sm">Заявки</Anchor>
-                  <Anchor component={Link} to={`/staff/draw?tournament=${currentTournament.id}`}
-                          size="sm">Жеребьёвка</Anchor>
-                  {slipPackIdForFormat(tournamentFormat) && (
-                    <Anchor component={Link} to={`/staff/tournament?tab=slips&tournament=${currentTournament.id}`}
-                            size="sm">Печать жеребьёвки</Anchor>
-                  )}
-                </Group>
-              )}
-              {activeSection === 'results' && (
-                <Anchor component={Link} to={`/tournament/${currentTournament.id}?tab=results`} size="sm">
-                  Итоговая таблица и протокол
-                </Anchor>
+              {failedPrep && <Text size="sm" c="red">Не удалось загрузить данные турнира.</Text>}
+              {activeSection === 'draw' && tournamentFormat && slipPackIdForFormat(tournamentFormat) && (
+                <Button component={Link} variant="default" size="sm" w="fit-content"
+                  to={isDrawPrint
+                    ? `/staff/draw?tournament=${currentTournament.id}`
+                    : `/staff/tournament?tab=slips&tournament=${currentTournament.id}`}>
+                  {isDrawPrint ? 'К жеребьёвке' : 'Печать жеребьёвки'}
+                </Button>
               )}
             </Stack>
           )}

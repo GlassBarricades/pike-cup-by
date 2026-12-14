@@ -1,3 +1,5 @@
+import { TourProtocolEditor } from './TourProtocolEditor'
+import { useTourProtocol } from '../../features/tournament/hooks'
 import { Fragment, useMemo, useState } from 'react'
 import {
   Badge,
@@ -128,6 +130,7 @@ function revisionActionLabel(action: CatchRevision['action']): string {
 export function CatchesScreen() {
   const { user } = useAuth()
   const { selected: tournament } = useStaffTournament()
+  const { data: protocol } = useTourProtocol(tournament?.id)
   const closed = useTournamentDayClosed()
   const { data: entries = [] } = useEntries(tournament?.id)
   const { data: miniTours = [] } = useMiniTours(tournament?.id)
@@ -157,9 +160,9 @@ export function CatchesScreen() {
 
   const individualResults = useMemo(() => {
     if (!tournament || (!individual && !universal)) return null
-    const results = computeResults({ tournament, entries, catches, miniTours, draws })
+    const results = computeResults({ tournament, entries, catches, miniTours, draws, protocol })
     return results.engine === 'individual' ? results : null
-  }, [tournament, individual, universal, entries, catches, miniTours, draws])
+  }, [tournament, individual, universal, entries, catches, miniTours, draws, protocol])
 
   async function runExport(kind: ExportStandingKind, formatKind: 'pdf' | 'xlsx') {
     if (!tournament || !individualResults) return
@@ -338,9 +341,10 @@ export function CatchesScreen() {
 
   return (
     <Stack gap="lg" w="100%">
+      <TourProtocolEditor tournament={tournament} />
       <PageHero
         title="Взвешивание"
-        subtitle="Для архива достаточно внести суммарный вес в любой мини-тур I и II тура (например МТ1). Веса по всем мини-турам одного тура суммируются в протоколе."
+        subtitle="Бумажные протоколы вносите в «Итоги тура». Подробные записи ведите в журнале."
       />
 
       {closed && (

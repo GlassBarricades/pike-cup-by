@@ -2,7 +2,7 @@ import { getFormat, type TournamentFormat } from './index'
 import { computeTournamentResults } from './engine'
 import type { IndividualResults } from './individual/scoring'
 import { computeStandings, type StandingRow } from './pikecup/scoring'
-import type { AthleteDraw, CatchRow, MiniTour, Tournament, TournamentEntry } from '../types'
+import type { TourProtocolResult, AthleteDraw, CatchRow, MiniTour, Tournament, TournamentEntry } from '../types'
 
 export type { StandingRow, IndividualResults }
 export type { AthleteStandingRow, TeamStandingRow, TourResult } from './individual/scoring'
@@ -37,6 +37,7 @@ export function computeResults(input: {
   entries: TournamentEntry[]
   catches: CatchRow[]
   miniTours: MiniTour[]
+  protocol?: TourProtocolResult[]
   draws?: AthleteDraw[]
 }): TournamentResults {
   const format = resolveFormat(input.tournament)
@@ -46,6 +47,7 @@ export function computeResults(input: {
     catches: input.catches,
     miniTours: input.miniTours,
     draws: input.draws,
+    protocol: input.protocol,
   })
   if (unified.engine === 'individual') {
     return {

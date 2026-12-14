@@ -35,36 +35,26 @@ export type FormatField =
   | 'rankingGroup' | 'zeroPlace' | 'teamScore' | 'drawType' | 'drawMethod'
   | 'mapMode' | 'fishingMinutes' | 'moveMinutes'
 
-export function hasRequiredFormatFields(format: TournamentFormat, fields: ReadonlySet<FormatField>): boolean {
-  const required: FormatField[] = [
-    'tourCount', 'participantMode', 'catchUnit', 'minAthletes', 'maxAthletes',
-    'measure', 'zeroPlace', 'teamScore', 'mapMode', 'fishingMinutes', 'moveMinutes',
-    ...format.structure.tours.map(({ number }): FormatField => `minis:${number}`),
-  ]
-  if (usesZones(format)) {
-    required.push('zones', 'rotation', 'rankingGroup', 'drawType')
-    if (format.draw.method !== 'none') required.push('drawMethod')
-  }
-  return required.every((field) => fields.has(field)) && Boolean(format.setup.scheduleTemplate.dayStartTime)
-}
-
 type Props = {
+  forCreation?: boolean
   value: TournamentFormat
   onChange: (next: TournamentFormat) => void
   disabled?: boolean
   structureLocked?: boolean
   zoneModeLocked?: boolean
   filledFields?: ReadonlySet<FormatField>
+  emptyFields?: ReadonlySet<FormatField>
+  errors?: Readonly<Record<string, string>>
   onFieldFilled?: (field: FormatField, filled: boolean) => void
 }
 
 /** Controlled format settings form — shared by tournament and preset editors. */
-export function FormatSettingsFields({value, onChange, disabled, structureLocked, zoneModeLocked, filledFields, onFieldFilled}: Props) {
+export function FormatSettingsFields({value, onChange, disabled, structureLocked, zoneModeLocked, filledFields, onFieldFilled, forCreation, emptyFields, errors}: Props) {
   const draft = value
   const zoned = usesZones(draft)
   const previousZoneSettings = useRef<Pick<TournamentFormat, 'structure' | 'scoring' | 'draw'> | null>(null)
   const [zoneInput, setZoneInput] = useState<string | null>(null)
-  const isFilled = (field: FormatField) => !filledFields || filledFields.has(field)
+  const isFilled = (field: FormatField) => (!filledFields || filledFields.has(field)) && !emptyFields?.has(field)
   const zonesText = zoneCodes(draft).join(',')
 
   const patch = (updater: (prev: TournamentFormat) => TournamentFormat) => {
@@ -83,10 +73,46 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
 
   return (
     <Stack gap="md">
+      <Divider label="Участники" labelPosition="left"/>
+      <Select
+        label="Режим участников"
+        allowDeselect={forCreation ? false : undefined}
+        error={errors?.participantMode ?? errors?.['participants.mode']}
+        data={[
+          {value: 'teams', label: 'Только команды'},
+          {value: 'teams_and_solo', label: 'Команды и Личный зачет'},
+          {value: 'individual', label: 'Только личный зачёт'},
+        ]}
+        value={isFilled('participantMode') ? draft.participants.mode : null}
+        placeholder="Выберите вариант"
+        onChange={(v) => {
+          onFieldFilled?.('participantMode', Boolean(v))
+          if (!v) return
+          patch((prev) => ({
+            ...prev,
+            ...(forCreation ? {
+              scoring: { ...prev.scoring, teamScore: v === 'teams_and_solo' ? 'sum_athlete_places' as const : 'own_places' as const },
+              draw: { ...prev.draw, level: v === 'teams' ? 'entry' as const : 'athlete' as const },
+            } : {}),
+            participants: {
+              ...prev.participants,
+              ...(forCreation ? { catchUnit: v === 'teams' ? 'entry' as const : 'athlete' as const } : {}),
+              mode: v as TournamentFormat['participants']['mode'],
+            },
+            standings:
+              forCreation ? { team: v !== 'individual', individual: v !== 'teams', juniors: false }
+              : v === 'individual'
+                ? {...prev.standings, team: false, individual: true}
+                : prev.standings,
+          }))
+        }}
+        disabled={disabled}
+      />
       <Divider label="Структура" labelPosition="left"/>
       {usesUniversalScoring(draft) && (
         <NumberInput
           label="Количество туров"
+          error={errors?.tourCount ?? errors?.['structure.tours']}
           min={1}
           max={9}
           allowDecimal={false}
@@ -113,10 +139,11 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
           disabled={disabled || structureLocked}
         />
       )}
-      {isFilled('tourCount') && draft.structure.tours.map(({number, minis}) => (
+      {isFilled('tourCount') && draft.structure.tours.map(({number, minis}, index) => (
         <NumberInput
           key={number}
           label={`Мини-туров в туре №${number}`}
+          error={errors?.[`minis:${number}`] ?? errors?.[`structure.tours.${index}.minis`]}
           min={1}
           max={20}
           allowDecimal={false}
@@ -132,16 +159,20 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
       {usesUniversalScoring(draft) && (
         <Checkbox
           label="Использовать зоны"
+          error={errors?.['structure.zones'] ?? errors?.['structure.zoneRotation']}
+          aria-invalid={Boolean(errors?.['structure.zones'] ?? errors?.['structure.zoneRotation']) || undefined}
           checked={zoned}
           description={zoneModeLocked ? 'Чтобы изменить режим зон, сначала снимите назначения в разделе «Судьи».' : undefined}
           disabled={disabled || zoneModeLocked}
           onChange={(event) => {
             if (!event.currentTarget.checked) {
-              onFieldFilled?.('zones', false)
-              onFieldFilled?.('rotation', false)
-              onFieldFilled?.('rankingGroup', false)
-              onFieldFilled?.('drawType', false)
-              onFieldFilled?.('drawMethod', false)
+              if (!forCreation) {
+                onFieldFilled?.('zones', false)
+                onFieldFilled?.('rotation', false)
+                onFieldFilled?.('rankingGroup', false)
+                onFieldFilled?.('drawType', false)
+                onFieldFilled?.('drawMethod', false)
+              }
               previousZoneSettings.current = {structure: draft.structure, scoring: draft.scoring, draw: draft.draw}
               onChange({
                 ...draft,
@@ -157,15 +188,15 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
               structure: {
                 ...draft.structure,
                 zones: previous?.structure.zones ?? [{code: 'A'}, {code: 'B'}],
-                zoneRotation: previous?.structure.zoneRotation ?? 'swap_pairs',
+                zoneRotation: previous?.structure.zoneRotation ?? (forCreation ? 'fixed' : 'swap_pairs'),
               },
-              scoring: {...draft.scoring, group: previous?.scoring.group ?? 'zone_tour'},
-              draw: previous && previous.draw.level === draft.draw.level ? previous.draw : draft.draw,
+              scoring: {...draft.scoring, group: previous?.scoring.group ?? (forCreation ? 'tour' : 'zone_tour')},
+              draw: forCreation ? {...draft.draw, method: 'manual', zonesOnly: true} : previous && previous.draw.level === draft.draw.level ? previous.draw : draft.draw,
             })
           }}
         />
       )}
-      {zoned && (
+      {zoned && !forCreation && (
         <>
           <TextInput
             label="Зоны (через запятую)"
@@ -219,33 +250,7 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         </>
       )
       }
-      <Divider label="Участники" labelPosition="left"/>
-      <Select
-        label="Режим участников"
-        data={[
-          {value: 'teams', label: 'Только команды'},
-          {value: 'teams_and_solo', label: 'Команды и Личный зачет'},
-          {value: 'individual', label: 'Только личный зачёт'},
-        ]}
-        value={isFilled('participantMode') ? draft.participants.mode : null}
-        placeholder="Выберите вариант"
-        onChange={(v) => {
-          onFieldFilled?.('participantMode', Boolean(v))
-          if (!v) return
-          patch((prev) => ({
-            ...prev,
-            participants: {
-              ...prev.participants,
-              mode: v as TournamentFormat['participants']['mode'],
-            },
-            standings:
-              v === 'individual'
-                ? {...prev.standings, team: false, individual: true}
-                : prev.standings,
-          }))
-        }}
-        disabled={disabled}
-      />
+      {!forCreation && <>
       <Select
         label="Улов учитывается"
         data={[
@@ -271,8 +276,10 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         }}
         disabled={disabled}
       />
+      </>}
       <NumberInput
         label="Мин. спортсменов"
+        error={errors?.minAthletes ?? errors?.['participants.roster.minAthletes']}
         min={1}
         max={10}
         value={isFilled('minAthletes') ? draft.participants.roster.minAthletes : ''}
@@ -280,6 +287,7 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         clampBehavior="strict"
         onChange={(v) => {
           onFieldFilled?.('minAthletes', typeof v === 'number')
+          if (forCreation && typeof v !== 'number') return
           patch((prev) => ({
             ...prev,
             participants: {
@@ -292,6 +300,7 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
       />
       <NumberInput
         label="Макс. спортсменов"
+        error={errors?.maxAthletes ?? errors?.['participants.roster.maxAthletes']}
         min={1}
         max={10}
         value={isFilled('maxAthletes') ? draft.participants.roster.maxAthletes : ''}
@@ -299,6 +308,7 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         clampBehavior="strict"
         onChange={(v) => {
           onFieldFilled?.('maxAthletes', typeof v === 'number')
+          if (forCreation && typeof v !== 'number') return
           patch((prev) => ({
             ...prev,
             participants: {
@@ -355,6 +365,7 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         disabled={disabled}
       />
 
+      {!forCreation && <>
       <Divider label="Улов" labelPosition="left"/>
       <Select
         label="Единица измерения"
@@ -408,13 +419,16 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         disabled={disabled}
       />
 
+      </>}
       <Divider label="Скоринг" labelPosition="left"/>
       {zoned && (
         <Select
-          label="Группа ранжирования"
+          label="С кем сравнивать уловы"
+          allowDeselect={forCreation ? false : undefined}
+          error={errors?.rankingGroup ?? errors?.['scoring.group']}
           data={[
-            {value: 'zone_tour', label: 'Зона × тур'},
-            {value: 'tour', label: 'Весь тур'},
+            {value: 'zone_tour', label: 'С участниками своей зоны'},
+            {value: 'tour', label: 'Со всеми участниками тура'},
           ]}
           value={isFilled('rankingGroup') ? draft.scoring.group : null}
           placeholder="Выберите вариант"
@@ -431,6 +445,8 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
       )}
       <Select
         label="Место при нулевом улове"
+        allowDeselect={forCreation ? false : undefined}
+        error={errors?.zeroPlace ?? errors?.['scoring.zeroPlace']}
         data={[
           {value: 'group_size_plus_one', label: 'n + 1'},
           {value: 'group_size', label: 'n'},
@@ -462,6 +478,23 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         }}
         disabled={disabled}
       />
+      {forCreation && (
+        <Select label="При равной сумме мест" allowDeselect={false}
+          data={[
+            { value: 'total_weight', label: 'Больше общий вес' },
+            { value: 'best_tour_weight', label: 'Больше вес лучшего тура' },
+            { value: 'last_tour_weight', label: 'Больше вес последнего тура' },
+          ]}
+          value={draft.scoring.tiebreakers[0]?.kind}
+          onChange={(kind) => {
+            if (kind === 'total_weight' || kind === 'best_tour_weight' || kind === 'last_tour_weight') {
+              patch((prev) => ({ ...prev, scoring: { ...prev.scoring, tiebreakers: [{ kind }] } }))
+            }
+          }}
+          disabled={disabled}
+        />
+      )}
+      {!forCreation && <>
       <Select
         label="Командный счёт"
         data={[
@@ -487,6 +520,8 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
       <Divider label="Зачёты" labelPosition="left"/>
       <Checkbox
         label="Командный зачёт"
+        error={errors?.['standings.team']}
+        aria-invalid={Boolean(errors?.['standings.team']) || undefined}
         checked={draft.standings.team}
         onChange={(e) => {
           const checked = e.currentTarget.checked
@@ -524,6 +559,8 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
       />
       <Checkbox
         label="Отдельный зачёт юниоров"
+        error={errors?.['standings.juniors']}
+        aria-invalid={Boolean(errors?.['standings.juniors']) || undefined}
         description="Две личные таблицы: общая (все, включая юниоров) и юниоры (отдельный пересчёт). Команда из общей лички."
         checked={Boolean(draft.standings.juniors && draft.participants.juniors.separateStandings)}
         onChange={(e) => {
@@ -544,7 +581,8 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         disabled={disabled || !draft.standings.individual}
       />
 
-      {zoned && (
+      </>}
+      {zoned && !forCreation && (
         <>
           <Divider label="Жеребьёвка" labelPosition="left"/>
           <Select
@@ -603,6 +641,7 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         </>
       )}
 
+      {!forCreation && <>
       <Divider label="Настройка" labelPosition="left"/>
       <Select
         label="Режим карты"
@@ -698,6 +737,7 @@ export function FormatSettingsFields({value, onChange, disabled, structureLocked
         }}
         disabled={disabled}
       />
+      </>}
     </Stack>
   )
 }

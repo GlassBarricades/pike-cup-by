@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   fetchAthleteDraws,
   fetchCatches,
+  fetchTourProtocol,
   fetchEntriesForStandings,
   fetchMiniTours,
   fetchTournaments,
@@ -38,10 +39,11 @@ export function useSeasonDigest(options: SeasonDigestOptions | boolean = true) {
       const bundles = await Promise.all(
         tournaments.map(async (tournament) => {
           const format = getFormat(tournament)
-          const [entries, catches, miniTours, draws] = await Promise.all([
+          const [entries, catches, miniTours, protocol, draws] = await Promise.all([
             fetchEntriesForStandings(tournament.id),
             fetchCatches(tournament.id),
             fetchMiniTours(tournament.id),
+            fetchTourProtocol(tournament.id),
             isAthleteCatch(format) ? fetchAthleteDraws(tournament.id) : Promise.resolve([]),
           ])
           const results = computeResults({
@@ -49,6 +51,7 @@ export function useSeasonDigest(options: SeasonDigestOptions | boolean = true) {
             entries,
             catches,
             miniTours,
+            protocol,
             draws,
           })
           // SeasonBundle historically expects PikeCup StandingRow[]; map common fields.

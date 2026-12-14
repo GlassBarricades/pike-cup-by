@@ -115,7 +115,7 @@ export function LeagueDetailScreen() {
           title={league.name}
           rightSection={
             canManage ? (
-              <Button component={Link} to="/staff/tournament?create=1" color="signal" variant="outline" size="sm">
+              <Button component={Link} to={`/staff/tournament?create=1&league=${league.id}`} color="signal" variant="outline" size="sm">
                 Создать этап
               </Button>
             ) : undefined

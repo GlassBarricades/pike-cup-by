@@ -362,3 +362,34 @@ it('ranks a custom tournament without zones as one group even with old zone assi
     { entryId: 'b', tours: [{ zone: null, place: 2 }, { zone: null }] },
   ])
 })
+
+describe('Итоги бумажного протокола', () => {
+  const entry = pikeEntry('paper', 'Бумажная команда', 'A')
+  const protocol = [{
+    id: 'paper-tour-1',
+    tournament_id: 't1',
+    entry_id: entry.id,
+    roster_member_id: null,
+    tour_number: 1,
+    weight_grams: 1350,
+    fish_count: 3,
+    created_by: null,
+    updated_by: null,
+  }]
+
+  it('учитывает вес за тур PikeCup без записей по мини-турам', () => {
+    const results = computeResults({
+      tournament: PIKECUP_FORMAT, entries: [entry], catches: [], miniTours: [], protocol,
+    })
+    expect(results.engine).toBe('pikecup')
+    expect(results.teams[0].totalWeight).toBe(1350)
+  })
+
+  it('использует сохранённый ноль при исправлении строки', () => {
+    const results = computeResults({
+      tournament: PIKECUP_FORMAT, entries: [entry], catches: [], miniTours: [],
+      protocol: [{ ...protocol[0], weight_grams: 0, fish_count: 0 }],
+    })
+    expect(results.teams[0].totalWeight).toBe(0)
+  })
+})

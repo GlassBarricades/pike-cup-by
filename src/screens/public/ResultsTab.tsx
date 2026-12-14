@@ -1,3 +1,6 @@
+import { useSearchParams } from 'react-router-dom'
+import { useTourProtocol } from '../../features/tournament/hooks'
+import { BasicProtocol } from './BasicProtocol'
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Anchor, Box, Button, Group, Stack, Table, Text, TextInput } from '@mantine/core'
 import { Link } from 'react-router-dom'
@@ -65,6 +68,8 @@ export function ResultsTab({
   segments: ScheduleSegment[]
   draws?: AthleteDraw[]
 }) {
+  const [params] = useSearchParams()
+  const protocol = useTourProtocol(tournament.id)
   const now = useNow(5_000)
   const frameRef = useRef<HTMLDivElement>(null)
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>())
@@ -251,6 +256,13 @@ export function ResultsTab({
       setGroupMode(row.startZone === zoneGroups.nowGroup ? 'now' : 'past')
     }
     requestAnimationFrame(() => rowRefs.current.get(cheerId)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  }
+
+  if (protocol.isError) return <Text c="red">Не удалось загрузить итоги туров.</Text>
+  if (protocol.isPending) return <Text c="dimmed">Загрузка итогов…</Text>
+  if (protocol.data.length > 0 || params.get('protocol') === '1') {
+    const results = computeResults({ tournament, entries, catches, miniTours, draws, protocol: protocol.data })
+    return <BasicProtocol tournament={tournament} results={results} protocol={protocol.data} />
   }
 
   if (individualResults?.engine === 'individual') {

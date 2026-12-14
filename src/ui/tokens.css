@@ -502,3 +502,22 @@ body {
     padding: 0 !important;
   }
 }
+
+.pc-basic-protocol-table {
+  overflow-x: auto;
+}
+
+.pc-basic-protocol-table table {
+  min-width: 600px;
+}
+
+@media print {
+  .pc-basic-protocol-table {
+    overflow: visible;
+  }
+
+  .pc-basic-protocol-table table {
+    min-width: 0;
+    font-size: 9px;
+  }
+}

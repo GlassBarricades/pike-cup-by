@@ -1,3 +1,4 @@
+import { TourProtocolEditor } from '../staff/TourProtocolEditor'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Group, SegmentedControl, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
@@ -516,6 +517,13 @@ function PikecupConsole({
     return (
         <div className={`pc-judge-console ${swipeLocked ? 'pc-judge-console--locked' : ''}`}>
             <Stack gap="sm" className="pc-judge-console-header">
+        {!isOrg && !weighingDone && (activeTournament.status === 'published' || activeTournament.status === 'live') && (
+          <details>
+            <summary>Внести итоги тура</summary>
+            <TourProtocolEditor tournament={activeTournament} judgeZone={zone} />
+          </details>
+        )}
+
                 {closed && (
                     <Text size="sm" c="dimmed">
                         Турнир завершён. Взвешивание закрыто до перезапуска.
@@ -632,21 +640,23 @@ function PikecupConsole({
                             : null}
                     </Text>
                 )}
-                <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
-                    <Text size="xs" c={weighLabel ? undefined : 'dimmed'} lineClamp={2}>
-                        {weighLabel ? `Запишется в ${weighLabel}` : 'Сейчас некуда записать улов'}
-                    </Text>
-                    <Button
-                        size="compact-xs"
-                        variant={stepState.back ? 'filled' : 'default'}
-                        color={stepState.back ? 'signal' : undefined}
-                        disabled={!canStepBack}
-                        onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
-                        style={{ flexShrink: 0 }}
-                    >
-                        это ещё прошлый
-                    </Button>
-                </Group>
+                {panel === 'console' && weighMiniId && (
+                  <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+                      <Text size="xs" lineClamp={2}>
+                          {`Запишется в ${weighLabel}`}
+                      </Text>
+                      <Button
+                          size="compact-xs"
+                          variant={stepState.back ? 'filled' : 'default'}
+                          color={stepState.back ? 'signal' : undefined}
+                          disabled={!canStepBack}
+                          onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
+                          style={{ flexShrink: 0 }}
+                      >
+                          Предыдущий мини-тур
+                      </Button>
+                  </Group>
+                )}
 
                 {showOrgZonePicker && (
                     <SegmentedControl
@@ -677,43 +687,58 @@ function PikecupConsole({
             <div ref={scrollerRef} className="pc-judge-swipe" onScroll={onScroll} style={{ overflowX: swipeLocked ? 'hidden' : undefined }}>
                 <section className="pc-judge-panel">
                     <Stack gap="sm" h="100%">
-                        <TextInput
-                            placeholder="Поиск команды"
-                            leftSection={<IconSearch size={18} />}
-                            value={search}
-                            onChange={(e) => setSearch(e.currentTarget.value)}
-                            size="md"
-                        />
-                        <div className="pc-judge-team-grid">
-                            {zoneEntries.length === 0 ? (
-                                <Text c="dimmed" size="sm" ta="center" py="xl">
-                                    {zoned ? `Нет команд в зоне ${zone} для этого тура` : 'Нет команд для этого тура'}
-                                </Text>
-                            ) : (
-                                zoneEntries.map((entry) => {
-                                    const rows = tourCatches(entry.id, tourNumber, catches, miniTours)
-                                    const w = rows.reduce((sum, c) => sum + c.weight_grams, 0)
-                                    return (
-                                        <UnstyledButton
-                                            key={entry.id}
-                                            className={`pc-judge-team-btn ${w > 0 ? 'pc-judge-team-btn--done' : ''}`}
-                                            onClick={() => {
-                                                if (inputLocked) return
-                                                setEditingMiniTourId(null)
-                                                setEditingEntryId(entry.id)
-                                            }}
-                                        >
-                                            <Text fw={800} size="md" lineClamp={2} ta="center">
-                                                {entryTeamName(entry)}
-                                            </Text>
-                                            <Text className="pc-tabular" size="sm" c={w > 0 ? 'signal' : 'dimmed'} mt={4}>
-                                                {w > 0 ? `${w} г${rows.length > 1 ? ` · ${rows.length}` : ''}` : '—'}
-                                            </Text>
-                                        </UnstyledButton>
-                                    )
-                                })
+                        {!weighMiniId ? (
+                          <Stack gap="xs" align="start">
+                            <Text size="sm" c="dimmed">
+                              {inputLocked ? (closed ? 'Турнир завершён. Запись уловов закрыта.' : 'Взвешивание завершено.')
+                                : tourMinis.length ? 'Сейчас нет мини-тура для быстрой записи.'
+                                  : 'В этом туре нет мини-туров. Проверьте расписание.'}
+                            </Text>
+                            {!inputLocked && tourMinis.length > 0 && (
+                              <Button color="signal" onClick={() => goToPanel('results')}>Добавить улов вручную</Button>
                             )}
-                        </div>
+                          </Stack>
+                        ) : (
+                          <>
+                            <TextInput
+                                placeholder="Поиск команды"
+                                leftSection={<IconSearch size={18} />}
+                                value={search}
+                                onChange={(e) => setSearch(e.currentTarget.value)}
+                                size="md"
+                            />
+                            <div className="pc-judge-team-grid">
+                                {zoneEntries.length === 0 ? (
+                                    <Text c="dimmed" size="sm" ta="center" py="xl">
+                                        {zoned ? `Нет команд в зоне ${zone} для этого тура` : 'Нет команд для этого тура'}
+                                    </Text>
+                                ) : (
+                                    zoneEntries.map((entry) => {
+                                        const rows = tourCatches(entry.id, tourNumber, catches, miniTours)
+                                        const w = rows.reduce((sum, c) => sum + c.weight_grams, 0)
+                                        return (
+                                            <UnstyledButton
+                                                key={entry.id}
+                                                className={`pc-judge-team-btn ${w > 0 ? 'pc-judge-team-btn--done' : ''}`}
+                                                onClick={() => {
+                                                    if (inputLocked) return
+                                                    setEditingMiniTourId(null)
+                                                    setEditingEntryId(entry.id)
+                                                }}
+                                            >
+                                                <Text fw={800} size="md" lineClamp={2} ta="center">
+                                                    {entryTeamName(entry)}
+                                                </Text>
+                                                <Text className="pc-tabular" size="sm" c={w > 0 ? 'signal' : 'dimmed'} mt={4}>
+                                                    {w > 0 ? `${w} г${rows.length > 1 ? ` · ${rows.length}` : ''}` : '—'}
+                                                </Text>
+                                            </UnstyledButton>
+                                        )
+                                    })
+                                )}
+                            </div>
+                          </>
+                        )}
                     </Stack>
                 </section>
 

@@ -42,7 +42,7 @@ export function StaffTournamentsScreen() {
         rows.map(({ tournament, zone }) => (
           <SurfaceCard
             key={`${tournament.id}:${zone ?? ''}`}
-            to={`/staff/${isOrganizer ? (tournament.status === 'finished' ? 'catches' : 'overview') : 'console'}?tournament=${tournament.id}`}
+            to={`/staff/${isOrganizer ? (tournament.status === 'finished' ? 'catches' : 'tournament') : 'console'}?tournament=${tournament.id}`}
             title={tournament.name}
             status={tournament.status}
             lines={[[formatTournamentDate(tournament.event_date), tournament.location, zone ? `зона ${zone}` : (isOrganizer ? null : 'весь турнир')]

@@ -10,6 +10,7 @@ import {
   fetchAthletesWithTeams,
   fetchCatchRevisions,
   fetchCatches,
+  fetchTourProtocol,
   fetchDrawSlips,
   fetchEntries,
   fetchJudgeCandidates,
@@ -230,6 +231,19 @@ export function useEntries(tournamentId: string | undefined) {
   })
 }
 
+export function tourProtocolKey(tournamentId: string | undefined) {
+  return ['tour-protocol', tournamentId] as const
+}
+
+export function useTourProtocol(tournamentId: string | undefined) {
+  return useQuery({
+    queryKey: tourProtocolKey(tournamentId),
+    queryFn: () => fetchTourProtocol(tournamentId!),
+    enabled: Boolean(tournamentId),
+    refetchInterval: 15_000,
+  })
+}
+
 export function useCatches(tournamentId: string | undefined) {
   return useQuery({
     queryKey: tournamentKeys.catches(tournamentId ?? ''),
@@ -339,10 +353,11 @@ export function useTeamCompetitionResults(teamId: string | undefined) {
 
       const results = await Promise.all(
         [...byTournament.values()].map(async ({ tournament, entry }) => {
-          const [entries, catches, miniTours] = await Promise.all([
+          const [entries, catches, miniTours, protocol] = await Promise.all([
             fetchEntriesForStandings(tournament.id),
             fetchCatches(tournament.id),
             fetchMiniTours(tournament.id),
+            fetchTourProtocol(tournament.id),
           ])
           const draws =
             tournament.format?.participants?.catchUnit === 'athlete'
@@ -353,6 +368,7 @@ export function useTeamCompetitionResults(teamId: string | undefined) {
             entries,
             catches,
             miniTours,
+            protocol,
             draws,
           })
           const standing = results.teams.find((s) => s.entryId === entry.id) ?? null

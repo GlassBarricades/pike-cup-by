@@ -1,26 +1,23 @@
-import { useEffect, useState } from 'react'
-import { Button, Checkbox, Group, NumberInput, Select, Stack, Text, TextInput } from '@mantine/core'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Checkbox, Group, Select, Stack, Text, TextInput } from '@mantine/core'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageRoles } from '../../features/auth/permissions'
 import {
   createTournament,
-  fetchTournamentRulesContent,
   restartTournament,
   seedScheduleFromFormat,
-  updateScheduleOps,
   updateTournamentMeta,
 } from '../../features/tournament/api'
-import { formatTournamentDate } from '../../features/tournament/date'
 import {
   invalidateTournamentCard,
   invalidateTournamentLists,
   tournamentKeys,
   useLeagues,
+  useMiniTours,
   useSegments,
 } from '../../features/tournament/hooks'
-import { getCurrentPhase } from '../../features/tournament/schedule'
 import type {
   ScheduleSegment,
   Tournament,
@@ -29,11 +26,10 @@ import type {
 } from '../../features/tournament/types'
 import { useStaffTournament } from '../../features/tournament/StaffTournamentContext'
 import { useTournamentDayClosed } from '../../features/tournament/useTournamentDayClosed'
-import { useNow } from '../../features/tournament/useNow'
-import { ClosedDayNotice, PageHero, Panel, PhaseClock, SectionTitle, TabsBar, Timeline } from '../../ui'
+import { ClosedDayNotice, PageHero, Panel, TabsBar } from '../../ui'
 import { DrawSlipsPanel } from './DrawSlipsPanel'
 import { FormatEditPanel } from './FormatEditPanel'
-import { FormatSettingsFields, hasRequiredFormatFields, type FormatField } from './FormatSettingsFields'
+import { FormatSettingsFields, type FormatField } from './FormatSettingsFields'
 import { JudgesScreen } from './JudgesScreen'
 import { RulesEditScreen } from './RulesEditScreen'
 import { ScheduleEditor } from './ScheduleEditor'
@@ -42,13 +38,12 @@ import { useFormatPresets } from '../../features/formatPresets'
 import {
   BOOR_INDIVIDUAL_TEAM_FORMAT,
   cloneFormat,
-  defaultFormatForLeague,
   FORMAT_PRESETS,
   getFormat,
   legacyDrawMode,
-  usesUniversalScoring,
   usesZones,
   tournamentFormatSchema,
+  safeParseFormat,
   type TournamentFormat,
 } from '../../features/tournament/formats'
 import { fishingScheduleReady } from '../../features/tournament/scheduleEdit'
@@ -60,13 +55,6 @@ const statusOptions = [
   { value: 'finished', label: 'Завершён (архив)' },
 ]
 
-const createStatusOptions = [
-  { value: 'published', label: 'Опубликован (актуальный)' },
-  { value: 'draft', label: 'Черновик' },
-  { value: 'live', label: 'Идёт' },
-  { value: 'finished', label: 'Завершён (архив)' },
-]
-
 const FESTIVAL_VALUE = '__festival__'
 const CUSTOM_FORMAT = '__custom__'
 const EMPTY_OPTIONS: never[] = []
@@ -74,11 +62,18 @@ const EMPTY_OPTIONS: never[] = []
 export function TournamentScreen() {
   const { role } = useAuth()
   const isAdmin = canManageRoles(role)
-  const { selected, setSelectedId, tournaments, loading } = useStaffTournament()
+  const { selected, setSelectedId, loading } = useStaffTournament()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const creating = searchParams.get('create') === '1' || (!loading && !selected)
   const { data: segments = [], isSuccess: segmentsReady } = useSegments(creating ? undefined : selected?.id)
+  const minis = useMiniTours(creating ? undefined : selected?.id)
+  const selectedFormat = selected ? safeParseFormat(selected.format) : null
+  const publishReady = segmentsReady && minis.isSuccess && selectedFormat?.success === true &&
+    fishingScheduleReady(segments, selectedFormat.data) &&
+    selectedFormat.data.structure.tours.every((tour) =>
+      Array.from({ length: tour.minis }, (_, index) => index + 1).every((number) =>
+        minis.data.some((mini) => mini.tour_number === tour.number && mini.mini_number === number)))
   const [name, setName] = useState('')
   const [location, setLocation] = useState('')
   const [eventDate, setEventDate] = useState('')
@@ -124,8 +119,12 @@ export function TournamentScreen() {
   )
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      updateTournamentMeta(selected!.id, {
+    mutationFn: () => {
+      if (selected?.status === 'draft' && (status === 'published' || status === 'live') &&
+          (!publishReady || !name.trim() || !eventDate || !location.trim())) {
+        throw new Error('Для публикации заполните основные данные, формат и расписание.')
+      }
+      return updateTournamentMeta(selected!.id, {
         name,
         location,
         event_date: eventDate,
@@ -138,7 +137,8 @@ export function TournamentScreen() {
         zero_place_is_group_size_plus_one: zeroPlacePlusOne,
         map_mode: mapMode,
         draw_zones_only: drawZonesOnly,
-      }),
+      })
+    },
     onSuccess: async () => {
       await invalidateTournamentLists(queryClient)
       if (selected) {
@@ -173,12 +173,11 @@ export function TournamentScreen() {
   if (creating) {
     return (
       <CreateTournamentForm
-        tournaments={tournaments}
         canCancel
         onCancel={() => navigate('/staff')}
         onCreated={(id) => {
           setSelectedId(id)
-          navigate(`/staff/overview?tournament=${id}`, { replace: true })
+          navigate(`/staff/tournament?tab=card&tournament=${id}`, { replace: true })
         }}
       />
     )
@@ -326,147 +325,109 @@ export function TournamentScreen() {
 }
 
 function CreateTournamentForm({
-  tournaments,
   canCancel,
   onCancel,
   onCreated,
 }: {
-  tournaments: Tournament[]
   canCancel: boolean
   onCancel: () => void
   onCreated: (id: string) => void
 }) {
   const queryClient = useQueryClient()
+  const [params] = useSearchParams()
   const { data: leagues = EMPTY_OPTIONS } = useLeagues()
   const { data: dbPresets = EMPTY_OPTIONS, isPending: presetsLoading } = useFormatPresets()
-  const [step, setStep] = useState<'details' | 'format' | 'review'>('details')
-  const [newName, setNewName] = useState('')
-  const [newLocation, setNewLocation] = useState('')
-  const [newDate, setNewDate] = useState('')
-  const [newStatus, setNewStatus] = useState<TournamentStatus>('draft')
-  const [newOrganizers, setNewOrganizers] = useState('')
-  const [withSchedule, setWithSchedule] = useState(true)
-  const [copyRules, setCopyRules] = useState(false)
-  const [newLeagueId, setNewLeagueId] = useState<string | null>(null)
-  const [format, setFormat] = useState<TournamentFormat>(BOOR_INDIVIDUAL_TEAM_FORMAT)
-  const [formatPresetId, setFormatPresetId] = useState<string | null>(null)
-  const [formatChoice, setFormatChoice] = useState<string | null>(null)
-  const [filledFormatFields, setFilledFormatFields] = useState<ReadonlySet<FormatField>>(() => new Set())
+  const [name, setName] = useState('')
+  const [date, setDate] = useState('')
+  const [location, setLocation] = useState('')
+  const [leagueId, setLeagueId] = useState<string | null>(params.get('league'))
+  const [choice, setChoice] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [submitted, setSubmitted] = useState(false)
+  const [emptyFormatFields, setEmptyFormatFields] = useState<ReadonlySet<FormatField>>(new Set())
+  const [custom, setCustom] = useState<TournamentFormat>(() => {
+    const base = cloneFormat(BOOR_INDIVIDUAL_TEAM_FORMAT)
+    return {
+      ...base,
+      structure: { tours: [{ number: 1, minis: 1, day: 1 }], zones: [], zoneRotation: 'fixed' },
+      participants: {
+        ...base.participants,
+        mode: 'teams', catchUnit: 'entry',
+        roster: { ...base.participants.roster, captain: false, representative: false },
+        juniors: { mark: false, separateStandings: false },
+      },
+      scoring: {
+        algorithm: 'universal', group: 'tour', teamScore: 'own_places',
+        zeroPlace: 'group_size', tieAverage: false, tiebreakers: [{ kind: 'total_weight' }],
+      },
+      standings: { team: true, individual: false, juniors: false },
+      draw: { level: 'entry', method: 'none', zonesOnly: false, slipPackId: null },
+      setup: { ...base.setup, spectatorRulesHint: false },
+    }
+  })
+  const presets = [
+    ...dbPresets.map((row) => ({ value: row.id, label: row.name, format: row.format, presetId: row.id, slug: row.slug })),
+    ...FORMAT_PRESETS.filter((row) => !dbPresets.some((preset) => preset.slug === row.id))
+      .map((row) => ({ value: row.id, label: row.label, format: row.format, presetId: null, slug: row.id })),
+  ]
+  const league = leagues.find((row) => row.id === leagueId)
+  const suggested = presets.find((row) => row.presetId && row.presetId === league?.default_preset_id)
+    ?? (league?.slug === 'pikecup' ? presets.find((row) => row.slug === 'pikecup') : undefined)
+  const preset = presets.find((row) => row.value === choice)
+  const format = choice === CUSTOM_FORMAT ? custom : preset?.format
+  const validation = format ? tournamentFormatSchema.safeParse(format) : null
+  const nameError = !name.trim() ? 'Введите название' : undefined
+  const dateError = !date ? 'Укажите дату' : undefined
+  const locationError = !location.trim() ? 'Укажите место проведения' : undefined
+  const choiceError = !choice ? 'Выберите формат турнира'
+    : choice !== CUSTOM_FORMAT && !validation?.success ? 'Выберите другой формат. В этом пресете есть ошибки.' : undefined
+  const formatErrors: Record<string, string> = {}
+  let generalFormatError: string | undefined
+  if (choice === CUSTOM_FORMAT && !validation?.success) {
+    for (const issue of validation?.error.issues ?? []) {
+      const field = issue.path.join('.')
+      if (field === 'participants.roster.minAthletes' && issue.code === 'custom') {
+        formatErrors[field] = 'Минимум не может быть больше максимума'
+      } else {
+        formatErrors[field] = issue.message
+        generalFormatError ??= 'Проверьте настройки своего формата'
+      }
+    }
+  }
+  for (const field of emptyFormatFields) {
+    formatErrors[field] = 'Заполните это поле'
+  }
+  const hasFormatErrors = choice === CUSTOM_FORMAT && Object.keys(formatErrors).length > 0
+  const hasErrors = Boolean(nameError || dateError || locationError || choiceError || hasFormatErrors)
 
-  const markFormatField = (field: FormatField, filled: boolean) => {
-    setFilledFormatFields((previous) => {
-      if (previous.has(field) === filled) return previous
+  function setFormatFieldFilled(field: FormatField, filled: boolean) {
+    setEmptyFormatFields((previous) => {
       const next = new Set(previous)
-      if (filled) next.add(field)
-      else next.delete(field)
+      if (filled) next.delete(field)
+      else next.add(field)
       return next
     })
   }
 
-  const formatOptions = [
-    { value: CUSTOM_FORMAT, label: 'Свой формат' },
-    ...dbPresets.map((preset) => ({ value: preset.id, label: preset.name })),
-    ...FORMAT_PRESETS
-      .filter((preset) => !dbPresets.some((row) => row.slug === preset.id))
-      .map((preset) => ({ value: preset.id, label: preset.label })),
-  ]
-
-  useEffect(() => {
-    if (formatChoice !== null) return
-    if (!newLeagueId || newLeagueId === FESTIVAL_VALUE) {
-      setFormat(cloneFormat(BOOR_INDIVIDUAL_TEAM_FORMAT))
-      setFormatPresetId(null)
-      return
+  function updateCustom(next: TournamentFormat) {
+    if (next.structure.tours.length !== custom.structure.tours.length || usesZones(next) !== usesZones(custom)) {
+      setEmptyFormatFields((previous) => new Set([...previous].filter((field) => {
+        if (field.startsWith('minis:')) return next.structure.tours.some((tour) => field === `minis:${tour.number}`)
+        return usesZones(next) || field !== 'rankingGroup'
+      })))
     }
-    const league = leagues.find((row) => row.id === newLeagueId)
-    if (league?.default_preset_id) {
-      const preset = dbPresets.find((p) => p.id === league.default_preset_id)
-      if (preset) {
-        setFormat(cloneFormat(preset.format))
-        setFormatPresetId(preset.id)
-        return
-      }
-    }
-    setFormat(defaultFormatForLeague(league ?? null))
-    setFormatPresetId(null)
-  }, [newLeagueId, leagues, dbPresets, formatChoice])
-
-  const leagueSelectData = [
-    { value: FESTIVAL_VALUE, label: 'Фестиваль (без лиги)' },
-    ...leagues.map((league) => ({ value: league.id, label: league.name })),
-  ]
-
-  const applyFormatPreset = (id: string) => {
-    setFormatChoice(id)
-    if (id === CUSTOM_FORMAT) {
-      const custom = cloneFormat(BOOR_INDIVIDUAL_TEAM_FORMAT)
-      setFilledFormatFields(new Set())
-      setFormat({
-        ...custom,
-        structure: { ...custom.structure, zones: [], zoneRotation: 'fixed' },
-        participants: {
-          ...custom.participants,
-          roster: { ...custom.participants.roster, captain: false, representative: false },
-          juniors: { mark: false, separateStandings: false },
-        },
-        scoring: { ...custom.scoring, algorithm: 'universal', group: 'tour', tieAverage: false },
-        standings: { team: false, individual: false, juniors: false },
-        draw: { ...custom.draw, method: 'none', zonesOnly: false, slipPackId: null },
-        setup: {
-          ...custom.setup,
-          scheduleTemplate: { ...custom.setup.scheduleTemplate, dayStartTime: undefined },
-          spectatorRulesHint: false,
-        },
-      })
-      setFormatPresetId(null)
-      return
-    }
-    const db = dbPresets.find((p) => p.id === id)
-    if (db) {
-      setFormat(cloneFormat(db.format))
-      setFormatPresetId(db.id)
-      return
-    }
-    const code = FORMAT_PRESETS.find((p) => p.id === id)
-    if (code) {
-      setFormat(cloneFormat(code.format))
-      setFormatPresetId(null)
-    }
+    setCustom(next)
   }
 
-  const customFormat = formatChoice === CUSTOM_FORMAT
-  const customFieldsReady = customFormat && hasRequiredFormatFields(format, filledFormatFields)
-  const customValidation = customFieldsReady ? tournamentFormatSchema.safeParse(format) : null
-  const standingsReady = format.standings.team || (format.participants.catchUnit === 'athlete' && format.standings.individual)
-  const customReady = customValidation?.success === true && standingsReady
-
-  const createMutation = useMutation({
-    mutationFn: async (saveEarlyDraft: boolean) => {
-      if (customFormat && !customReady) throw new Error('Заполните настройки своего формата.')
-      let rulesSource: string | undefined
-      if (!saveEarlyDraft && copyRules && tournaments.length > 0) {
-        for (const tournament of tournaments) {
-          const text = await fetchTournamentRulesContent(tournament.id)
-          if (text.trim().length > 40) {
-            rulesSource = text
-            break
-          }
-        }
+  const create = useMutation({
+    mutationFn: async () => {
+      if (!format || !validation?.success || !name.trim() || !date || !location.trim()) {
+        throw new Error('Заполните основные данные и выберите формат.')
       }
       return createTournament({
-        name: newName,
-        eventDate: newDate,
-        location: newLocation,
-        status: saveEarlyDraft ? 'draft' : newStatus,
-        leagueId: !newLeagueId || newLeagueId === FESTIVAL_VALUE ? null : newLeagueId,
-        format,
-        formatPresetId,
-        organizers: newOrganizers
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        rulesContent: rulesSource,
-        withDefaultSchedule: !saveEarlyDraft && withSchedule,
+        name, eventDate: date, location, leagueId: league?.id ?? null,
+        status: 'draft', format, formatPresetId: preset?.presetId ?? null,
+        withDefaultSchedule: false,
       })
     },
     onSuccess: async (created) => {
@@ -475,139 +436,62 @@ function CreateTournamentForm({
     },
   })
 
-  const detailsReady = Boolean(newName.trim() && newDate && newLocation.trim())
-  const needsSchedule = (newStatus === 'published' || newStatus === 'live') && !withSchedule
-  const formatLabel = formatOptions.find((option) => option.value === formatChoice)?.label
-
   return (
     <Stack gap="lg">
-      <PageHero
-        title="Новый турнир"
-        actions={canCancel && (
-          <Button variant="subtle" color="gray" size="sm" onClick={onCancel}>
-            Все турниры
-          </Button>
-        )}
-        mb={0}
-      />
-
+      <PageHero title="Новый турнир" actions={canCancel && (
+        <Button variant="subtle" color="gray" size="sm" onClick={onCancel}>Все турниры</Button>
+      )} mb={0} />
       <Panel>
-        <Stack gap="md">
-          {step === 'details' && (
-            <>
-              <SectionTitle>1. Основное</SectionTitle>
-              <TextInput label="Название" value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
-              <TextInput
-                label="Дата"
-                type="date"
-                value={newDate}
-                onClick={(e) => e.currentTarget.showPicker?.()}
-                onChange={(e) => setNewDate(e.currentTarget.value)}
-              />
-              <TextInput
-                label="Место"
-                value={newLocation}
-                onChange={(e) => setNewLocation(e.currentTarget.value)}
-              />
-              <Select
-                label="Лига"
-                description="Этап лиги или фестиваль вне сезона."
-                data={leagueSelectData}
-                placeholder="Выберите лигу или фестиваль"
-                value={newLeagueId}
-                onChange={setNewLeagueId}
-                searchable
-              />
-              <Group>
-                <Button color="signal" disabled={!detailsReady || createMutation.isPending} onClick={() => setStep('format')}>
-                  Далее
-                </Button>
-                <Button variant="default" disabled={!detailsReady || (customFormat && !customReady)} loading={createMutation.isPending} onClick={() => createMutation.mutate(true)}>
-                  Сохранить черновик
-                </Button>
-              </Group>
-            </>
-          )}
-          {step === 'format' && (
-            <>
-              <SectionTitle>2. Формат</SectionTitle>
-              <Select
-                label="Формат турнира"
-                data={formatOptions}
-                value={formatChoice}
-                placeholder={presetsLoading ? 'Загрузка пресетов…' : 'Выберите формат'}
-                disabled={presetsLoading}
-                onChange={(v) => v && applyFormatPreset(v)}
-                allowDeselect={false}
-              />
-              {customFormat && (
-                <>
-                  <FormatSettingsFields
-                    value={format}
-                    onChange={setFormat}
-                    filledFields={filledFormatFields}
-                    onFieldFilled={markFormatField}
-                  />
-                  {!customFieldsReady ? (
-                    <Text size="sm" c="dimmed">Заполните поля формата, чтобы перейти дальше.</Text>
-                  ) : customValidation && !customValidation.success ? (
-                    <Text size="sm" c="red">{customValidation.error.issues[0]?.message}</Text>
-                  ) : !standingsReady ? (
-                    <Text size="sm" c="dimmed">Выберите зачёт, соответствующий способу записи улова.</Text>
-                  ) : null}
-                </>
-              )}
-              <Group>
-                <Button variant="default" onClick={() => setStep('details')}>Назад</Button>
-                <Button color="signal" disabled={!formatChoice || (customFormat && !customReady)} onClick={() => setStep('review')}>Далее</Button>
-              </Group>
-            </>
-          )}
-          {step === 'review' && (
-            <>
-              <SectionTitle>3. Проверка и публикация</SectionTitle>
-              <Stack gap={4}>
-                <Text fw={700}>{newName}</Text>
-                <Text size="sm">{formatTournamentDate(newDate)} · {newLocation}</Text>
-                <Text size="sm" c="dimmed">{formatLabel}</Text>
-              </Stack>
-              <TextInput
-                label="Оргкомитет (через запятую)"
-                value={newOrganizers}
-                onChange={(e) => setNewOrganizers(e.currentTarget.value)}
-              />
-              <Select
-                label="Статус"
-                data={createStatusOptions}
-                value={newStatus}
-                onChange={(v) => setNewStatus((v as TournamentStatus) ?? 'draft')}
-              />
-              <Checkbox
-                label="Создать типовое расписание и мини-туры"
-                checked={withSchedule}
-                onChange={(e) => setWithSchedule(e.currentTarget.checked)}
-              />
-              <Checkbox
-                label="Скопировать регламент с существующего турнира"
-                checked={copyRules}
-                onChange={(e) => setCopyRules(e.currentTarget.checked)}
-                disabled={tournaments.length === 0}
-              />
-              {needsSchedule && <Text size="sm" c="dimmed">Для публикации включите расписание или сохраните черновик.</Text>}
-              <Group>
-                <Button variant="default" disabled={createMutation.isPending} onClick={() => setStep('format')}>Назад</Button>
-                <Button color="signal" disabled={needsSchedule} loading={createMutation.isPending} onClick={() => createMutation.mutate(false)}>
-                  {newStatus === 'draft' ? 'Сохранить черновик' : newStatus === 'published' ? 'Опубликовать' : 'Создать турнир'}
-                </Button>
-              </Group>
-            </>
-          )}
-          {createMutation.isError && (
-            <Text c="red" size="sm">
-              {(createMutation.error as Error).message}
-            </Text>
-          )}
-        </Stack>
+        <form ref={formRef} noValidate onSubmit={(event) => {
+          event.preventDefault()
+          if (create.isPending) return
+          setSubmitted(true)
+          if (hasErrors || !validation?.success) {
+            create.reset()
+            requestAnimationFrame(() => {
+              const firstError = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')
+              firstError?.focus({ preventScroll: true })
+              firstError?.scrollIntoView({ block: 'center' })
+            })
+            return
+          }
+          create.mutate()
+        }}>
+          <Stack gap="md">
+            <TextInput label="Название" error={submitted && nameError} value={name} onChange={(e) => setName(e.currentTarget.value)} />
+            <TextInput label="Дата" error={submitted && dateError} type="date" value={date} onClick={(e) => e.currentTarget.showPicker?.()}
+              onChange={(e) => setDate(e.currentTarget.value)} />
+            <TextInput label="Место проведения" error={submitted && locationError} value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
+            <Select label="Лига (необязательно)" placeholder="Вне лиги" clearable value={leagueId}
+              onChange={setLeagueId} data={leagues.map((row) => ({ value: row.id, label: row.name }))} />
+            <Select label="Формат турнира" error={submitted && choiceError} value={choice} onChange={setChoice} disabled={presetsLoading}
+              placeholder="Выберите формат" allowDeselect={false}
+              data={[{ value: CUSTOM_FORMAT, label: 'Свой формат' }, ...presets.map(({ value, label }) => ({ value, label }))]} />
+            {!choice && suggested && (
+              <Button variant="default" onClick={() => setChoice(suggested.value)}>Выбрать «{suggested.label}»</Button>
+            )}
+            {choice === CUSTOM_FORMAT && (
+              <FormatSettingsFields value={custom} onChange={updateCustom} emptyFields={emptyFormatFields}
+                onFieldFilled={setFormatFieldFilled} errors={submitted ? formatErrors : undefined} forCreation />
+            )}
+            {format && (
+              <Text size="sm" c="dimmed">
+                {[format.standings.team && 'Командный зачёт', format.standings.individual && 'Личный зачёт'].filter(Boolean).join(' и ')}.
+                {' '}Мини-туров по турам: {format.structure.tours.map((tour) => tour.minis).join(' / ')}.
+                {' '}Места определяются по весу {format.scoring.group === 'zone_tour' ? 'в каждой зоне' : 'по всему туру'}.
+                {' '}В итогах выигрывает меньшая сумма мест.
+                {format.scoring.teamScore === 'sum_athlete_places' && ' Командный счёт складывается из мест спортсменов.'}
+              </Text>
+            )}
+            {create.isError && <Text c="red" size="sm">{create.error.message}</Text>}
+            <Group>
+              <Button type="submit" color="signal" loading={create.isPending}>Сохранить черновик</Button>
+            </Group>
+            {submitted && hasErrors && (
+              <Text c="red" size="sm" role="status">{generalFormatError ?? 'Исправьте отмеченные поля, чтобы сохранить черновик'}</Text>
+            )}
+          </Stack>
+        </form>
       </Panel>
     </Stack>
   )
@@ -622,7 +506,7 @@ function ScheduleTab({
   segments: ScheduleSegment[]
   ready: boolean
 }) {
-  const closed = useTournamentDayClosed()
+  const closed = useTournamentDayClosed() && tournament.status !== 'draft'
 
   const format = getFormat(tournament)
   const queryClient = useQueryClient()
@@ -641,138 +525,21 @@ function ScheduleTab({
   return (
     <Stack gap="md">
       {closed && <ClosedDayNotice />}
-      <div>
-        <SectionTitle>Как видят зрители</SectionTitle>
-        <Timeline segments={segments} delayMinutes={tournament.schedule_delay_minutes} />
-      </div>
-      <ScheduleOps tournament={tournament} segments={segments} closed={closed} />
       {fishingScheduleReady(segments, format) ? (
         <ScheduleEditor tournamentId={tournament.id} segments={segments} format={format} disabled={closed} />
-      ) : !segments.length && !closed && usesUniversalScoring(format) ? (
+      ) : !segments.length && !closed ? (
         <Stack gap="xs" align="start">
+          <Text size="sm" c="dimmed">Добавим туры и мини-туры из формата. Время можно изменить после создания.</Text>
           <Button color="signal" loading={createSchedule.isPending} onClick={() => createSchedule.mutate()}>
-            Создать расписание из формата
+            Создать расписание
           </Button>
           {createSchedule.isError && <Text c="red" size="sm">{createSchedule.error.message}</Text>}
         </Stack>
       ) : (
         <Text size="sm" c="dimmed">
-          Это расписание нельзя править как день соревнования: в нём нет полного набора мини-туров.
+          В расписании не хватает мини-туров из формата турнира.
         </Text>
       )}
     </Stack>
-  )
-}
-
-function ScheduleOps({
-  tournament,
-  segments,
-  closed,
-}: {
-  tournament: Tournament
-  segments: ScheduleSegment[]
-  closed: boolean
-}) {
-  const now = useNow(5_000)
-  const phase = getCurrentPhase(tournament, segments, now)
-  const [delay, setDelay] = useState<number | string>(tournament.schedule_delay_minutes)
-  const queryClient = useQueryClient()
-
-  useEffect(() => {
-    setDelay(tournament.schedule_delay_minutes)
-  }, [tournament.id, tournament.schedule_delay_minutes])
-
-  const mutation = useMutation({
-    mutationFn: (patch: Parameters<typeof updateScheduleOps>[1]) => updateScheduleOps(tournament.id, patch),
-    onSuccess: async () => {
-      await invalidateTournamentLists(queryClient)
-      await invalidateTournamentCard(queryClient, tournament.id)
-    },
-  })
-
-  const applyDelay = (minutes: number) => {
-    setDelay(minutes)
-    mutation.mutate({ schedule_delay_minutes: minutes })
-  }
-
-  const pause = () => {
-    mutation.mutate({ schedule_paused_at: new Date().toISOString() })
-  }
-
-  const resumeWithShift = () => {
-    if (!tournament.schedule_paused_at) return
-    const pausedMs = Date.now() - new Date(tournament.schedule_paused_at).getTime()
-    const extra = Math.max(0, Math.ceil(pausedMs / 60_000))
-    const nextDelay = tournament.schedule_delay_minutes + extra
-    setDelay(nextDelay)
-    mutation.mutate({
-      schedule_paused_at: null,
-      schedule_delay_minutes: nextDelay,
-    })
-  }
-
-  return (
-    <Panel>
-      <Stack gap="md">
-        <PhaseClock
-          phase={phase}
-          delayMinutes={tournament.schedule_delay_minutes}
-          paused={Boolean(tournament.schedule_paused_at)}
-          archiveLabel={tournament.status === 'finished' ? 'Турнир завершён — расписание архивное' : undefined}
-        />
-        <SectionTitle>Сдвиг и пауза</SectionTitle>
-        <Text size="sm" c="dimmed">
-          Если на воде заминка, сдвиньте часы. Запись расписания ниже сбрасывает сдвиг и паузу.
-        </Text>
-        <Group>
-          <Button variant="light" color="signal" disabled={closed} onClick={() => applyDelay(tournament.schedule_delay_minutes + 5)}>
-            +5 мин
-          </Button>
-          <Button variant="light" color="signal" disabled={closed} onClick={() => applyDelay(tournament.schedule_delay_minutes + 10)}>
-            +10 мин
-          </Button>
-          <Button
-            variant="light"
-            color="signal"
-            disabled={closed}
-            onClick={() => applyDelay(Math.max(0, tournament.schedule_delay_minutes - 5))}
-          >
-            −5 мин
-          </Button>
-          <Button variant="subtle" color="gray" disabled={closed} onClick={() => applyDelay(0)}>
-            Сброс
-          </Button>
-        </Group>
-        <NumberInput label="Сдвиг, минуты" min={0} value={delay} onChange={setDelay} disabled={closed} />
-        <Button color="signal" disabled={closed} loading={mutation.isPending} onClick={() => applyDelay(Number(delay) || 0)}>
-          Применить сдвиг
-        </Button>
-        <Group>
-          {!tournament.schedule_paused_at ? (
-            <Button color="yellow" variant="light" disabled={closed} onClick={pause}>
-              Пауза
-            </Button>
-          ) : (
-            <Button color="signal" disabled={closed} onClick={resumeWithShift}>
-              Снять паузу и учесть сдвиг
-            </Button>
-          )}
-        </Group>
-        <Select
-          label="Override этапа"
-          clearable
-          disabled={closed}
-          description="Оставьте пустым: этап идёт по часам"
-          data={segments.map((segment) => ({ value: segment.key, label: segment.title }))}
-          value={tournament.live_phase_override}
-          onChange={(value) => mutation.mutate({ live_phase_override: value })}
-        />
-        {mutation.isError && (
-          <Text c="red" size="sm">
-            {(mutation.error as Error).message}
-          </Text>
-        )}
-      </Stack>
-    </Panel>
   )
 }

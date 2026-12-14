@@ -71,9 +71,6 @@ export function ScheduleEditor({
     <Panel>
       <Stack gap="md">
         <SectionTitle>Расписание дня</SectionTitle>
-        <Text size="sm" c="dimmed">
-          Уловы останутся. Сдвиг и пауза сбросятся.
-        </Text>
         <Group align="flex-end" wrap="wrap">
           <TextInput
             type="datetime-local"
@@ -137,7 +134,7 @@ export function ScheduleEditor({
           ))}
         </Stack>
         <Button color="signal" disabled={disabled} loading={mutation.isPending} onClick={() => mutation.mutate()}>
-          Записать расписание
+          Сохранить расписание
         </Button>
         {mutation.isError ? (
           <Text c="red" size="sm">
