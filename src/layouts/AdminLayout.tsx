@@ -6,14 +6,10 @@ import {
   Button,
   Group,
   Stack,
-  Text,
-  UnstyledButton,
   useMantineTheme,
 } from '@mantine/core'
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import {
-  IconClipboardList,
-  IconHome,
   IconLayoutDashboard,
   IconSettings,
   IconUserCog,
@@ -25,7 +21,7 @@ import { isStaff } from '../features/auth/permissions'
 type NavItem = {
   to: string
   label: string
-  icon: typeof IconHome
+  icon: typeof IconLayoutDashboard
   exact?: boolean
 }
 
@@ -70,8 +66,8 @@ export function AdminLayout() {
       }}
     >
       <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+        <Group h="100%" px={{ base: "xs", sm: "md" }} justify="space-between" gap={4} wrap="nowrap">
+          <Group gap={4} wrap="nowrap">
             <Burger
               opened={opened}
               onClick={toggle}
@@ -79,75 +75,55 @@ export function AdminLayout() {
               size="sm"
               aria-label={opened ? 'Закрыть меню' : 'Открыть меню'}
             />
-            <UnstyledButton component={Link} to="/admin" style={{ minWidth: 0 }} onClick={close}>
-              <Text fw={700} size="lg" c="signal" className="pc-display" lineClamp={1}>
-                Пульт админа
-              </Text>
-            </UnstyledButton>
+            <Button component={Link} to="/" variant="default" size="sm" px="xs" onClick={close}>
+              Приложение
+            </Button>
           </Group>
-          {user && (
-            <Avatar
-              component={Link}
-              to="/profile"
-              radius="xl"
-              size="sm"
-              color="signal"
-              aria-label="Профиль"
-            >
-              {(profile?.full_name ?? user.email ?? '?').slice(0, 1).toUpperCase()}
-            </Avatar>
-          )}
+          <Group component="nav" aria-label="Разделы приложения" gap={4} wrap="nowrap">
+            {showStaff && (
+              <Button component={Link} to="/staff" variant="default" size="sm" px="xs" onClick={close}>
+                Штаб
+              </Button>
+            )}
+            <Button component={Link} to="/admin" variant="light" color="signal" size="sm" px="xs" aria-current="true" onClick={close}>
+              Админка
+            </Button>
+            {user && (
+              <Avatar
+                component={Link}
+                to="/profile"
+                radius="xl"
+                size="sm"
+                color="signal"
+                aria-label="Профиль"
+              >
+                {(profile?.full_name ?? user.email ?? '?').slice(0, 1).toUpperCase()}
+              </Avatar>
+            )}
+          </Group>
         </Group>
       </AppShell.Header>
 
       <AppShell.Navbar p="md">
-        <Stack gap="xs" h="100%" justify="space-between">
-          <Stack gap="xs">
-            {adminNav.map((item) => {
-              const active = navActive(pathname, item)
-              const Icon = item.icon
-              return (
-                <Button
-                  key={item.to}
-                  component={Link}
-                  to={item.to}
-                  variant={active ? 'light' : 'subtle'}
-                  color={active ? 'signal' : 'gray'}
-                  justify="flex-start"
-                  leftSection={<Icon size={18} />}
-                  onClick={close}
-                >
-                  {item.label}
-                </Button>
-              )
-            })}
-          </Stack>
-          <Stack gap="xs">
-            {showStaff && (
+        <Stack gap="xs">
+          {adminNav.map((item) => {
+            const active = navActive(pathname, item)
+            const Icon = item.icon
+            return (
               <Button
+                key={item.to}
                 component={Link}
-                to="/staff"
-                variant="subtle"
-                color="gray"
+                to={item.to}
+                variant={active ? 'light' : 'subtle'}
+                color={active ? 'signal' : 'gray'}
                 justify="flex-start"
-                leftSection={<IconClipboardList size={18} />}
+                leftSection={<Icon size={18} />}
                 onClick={close}
               >
-                Пульт штаба
+                {item.label}
               </Button>
-            )}
-            <Button
-              component={Link}
-              to="/"
-              variant="subtle"
-              color="gray"
-              justify="flex-start"
-              leftSection={<IconHome size={18} />}
-              onClick={close}
-            >
-              К приложению
-            </Button>
-          </Stack>
+            )
+          })}
         </Stack>
       </AppShell.Navbar>
 

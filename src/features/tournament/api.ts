@@ -5,6 +5,7 @@ import {
   isPikecup,
   parseFormat,
   PIKECUP_FORMAT,
+  usesUniversalScoring,
   zoneCodes,
   zoneFor,
   zeroPlacePlusOne,
@@ -26,6 +27,7 @@ import {
   type AthleteDraw,
   type CatchRevision,
   type CatchRow,
+  type TourProtocolResult,
   type DrawSlip,
   type JudgeCandidate,
   type League,
@@ -306,12 +308,12 @@ function minskClock(iso: string): { hour: number; minute: number } {
 }
 
 function scheduleTemplateForFormat(format: TournamentFormat): ScheduleSeedRow[] {
-  // Prefer exact historical templates for the two system presets (timing fidelity).
-  if (isPikecup(format) && format.structure.tours.every((t) => t.minis === 5) && format.structure.tours.length === 2) {
+  const legacy = !usesUniversalScoring(format)
+  if (legacy && isPikecup(format) && format.structure.tours.every((t) => t.minis === 5) && format.structure.tours.length === 2) {
     return DEFAULT_DAY_SCHEDULE
   }
   if (
-    !isPikecup(format) &&
+    legacy && !isPikecup(format) &&
     format.structure.tours.length === 2 &&
     format.structure.tours.every((t) => t.minis === 3)
   ) {
@@ -319,6 +321,9 @@ function scheduleTemplateForFormat(format: TournamentFormat): ScheduleSeedRow[] 
   }
   // Universal generator for custom / multi-day formats
   const generated = generateScheduleFromFormat(format)
+  if (!legacy && generated.some((row) => row.endMinOfDay >= 24 * 60)) {
+    throw new Error('Расписание выходит за пределы суток. Уменьшите количество или длительность мини-туров.')
+  }
   return generatedToSeedRows(generated, '1970-01-01').map((row, index) => {
     const day = generated[index]?.day ?? 1
     return {
@@ -426,6 +431,8 @@ export async function createTournament(input: {
     },
   }
 
+  const scheduleTemplate = input.withDefaultSchedule !== false ? scheduleTemplateForFormat(formatPayload) : null
+
   const { data, error } = await supabase
     .from('tournaments')
     .insert({
@@ -447,8 +454,8 @@ export async function createTournament(input: {
   if (error) throw error
 
   const tournament = asTournamentCard(data as Record<string, unknown>)!
-  if (input.withDefaultSchedule !== false) {
-    await seedScheduleFromFormat(tournament.id, input.eventDate, formatPayload)
+  if (scheduleTemplate) {
+    await seedScheduleFromFormat(tournament.id, input.eventDate, formatPayload, scheduleTemplate)
   }
   await seedDrawSlipsForTournament(tournament.id, formatPayload)
   return tournament
@@ -531,6 +538,24 @@ export async function fetchEntriesForStandings(tournamentId: string): Promise<To
   if (error) throw error
   // PostgREST types team:teams(...) as an array; runtime is a single object (or null).
   return (data ?? []) as unknown as TournamentEntry[]
+}
+
+export async function fetchTourProtocol(tournamentId: string): Promise<TourProtocolResult[]> {
+  const { data, error } = await supabase.from('tour_protocol_results').select('*').eq('tournament_id', tournamentId)
+  if (error) throw error
+  return (data ?? []) as TourProtocolResult[]
+}
+
+export async function saveTourProtocol(input: Pick<TourProtocolResult, 'tournament_id' | 'tour_number' | 'entry_id' | 'roster_member_id' | 'weight_grams' | 'fish_count'>): Promise<void> {
+  const { error } = await supabase.rpc('save_tour_protocol_result', {
+    p_tournament_id: input.tournament_id,
+    p_tour_number: input.tour_number,
+    p_entry_id: input.entry_id,
+    p_roster_member_id: input.roster_member_id,
+    p_weight_grams: input.weight_grams,
+    p_fish_count: input.fish_count,
+  })
+  if (error) throw error
 }
 
 export async function fetchCatches(tournamentId: string): Promise<CatchRow[]> {
@@ -1572,6 +1597,9 @@ export async function deleteTournament(tournamentId: string): Promise<void> {
 
 /** Отладочный перезапуск: то же расписание на новую дату, без уловов, сдвига и паузы. */
 export async function restartTournament(tournamentId: string, eventDate: string): Promise<void> {
+  const protocol = await fetchTourProtocol(tournamentId)
+  if (protocol.length > 0) throw new Error('Создайте новый турнир, чтобы сохранить внесённый протокол.')
+
   const segments = await fetchSegments(tournamentId)
   for (const segment of segments) {
     const start = minskClock(segment.planned_starts_at)
@@ -1683,11 +1711,11 @@ export async function saveScheduleDraft(tournamentId: string, rows: ScheduleWrit
 
   const { data: existing, error: listError } = await supabase
     .from('schedule_segments')
-    .select('id, key')
+    .select('id, key, window_kind')
     .eq('tournament_id', tournamentId)
   if (listError) throw listError
   const removeIds = (existing ?? [])
-    .filter((row) => !keepIds.has(row.id as string) && !FISHING_KEY_LIST.has(row.key as string))
+    .filter((row) => !keepIds.has(row.id as string) && row.window_kind !== 'fishing' && !FISHING_KEY_LIST.has(row.key as string))
     .map((row) => row.id as string)
   if (removeIds.length > 0) {
     const { error } = await supabase.from('schedule_segments').delete().in('id', removeIds)
@@ -1881,7 +1909,7 @@ export async function fetchMyZoneAssignments(userId: string): Promise<ZoneJudgeA
       id: string
       tournament_id: string
       user_id: string
-      zone: ZoneCode
+      zone: ZoneCode | null
       tournament: Record<string, unknown> | Record<string, unknown>[] | null
     }
     const tournamentRow = Array.isArray(raw.tournament) ? raw.tournament[0] : raw.tournament
@@ -1902,7 +1930,7 @@ export async function fetchMyZoneAssignments(userId: string): Promise<ZoneJudgeA
 export async function setZoneJudge(input: {
   tournamentId: string
   userId: string
-  zone: ZoneCode
+  zone: ZoneCode | null
 }): Promise<ZoneJudgeRow> {
   const { data, error } = await supabase
     .from('tournament_zone_judges')
@@ -1930,7 +1958,7 @@ export async function removeZoneJudge(id: string): Promise<void> {
 /** Закончить / продолжить взвешивание зоны (флаг на всех судьях зоны). */
 export async function setZoneWeighingCompleted(input: {
   tournamentId: string
-  zone: ZoneCode
+  zone: ZoneCode | null
   completed: boolean
 }): Promise<void> {
   const { error } = await supabase.rpc('set_zone_weighing_completed', {
@@ -1941,8 +1969,8 @@ export async function setZoneWeighingCompleted(input: {
   if (error) throw error
 }
 
-export function isZoneWeighingCompleted(judges: ZoneJudgeRow[], zone: ZoneCode | null | undefined): boolean {
-  if (!zone) return false
+export function isZoneWeighingCompleted(judges: ZoneJudgeRow[], zone: ZoneCode | null | undefined, wholeTournament = false): boolean {
+  if (!zone && !wholeTournament) return false
   return judges.some((j) => j.zone === zone && Boolean(j.weighing_completed_at))
 }
 

@@ -1,3 +1,4 @@
+import { TourProtocolEditor } from '../staff/TourProtocolEditor'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Group, SegmentedControl, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
@@ -5,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageTournament } from '../../features/auth/permissions'
 import { addCatch, deleteCatch, isZoneWeighingCompleted, setZoneWeighingCompleted } from '../../features/tournament/api'
-import { getFormat, speciesEnabled, zoneCodes } from '../../features/tournament/formats'
+import { getFormat, speciesEnabled, usesZones, zoneCodes } from '../../features/tournament/formats'
 import {
   tournamentKeys,
   useAthleteDraws,
@@ -75,7 +76,8 @@ export function IndividualConsole({
   const { data: catches = [] } = useCatches(tournamentId)
   const { data: miniTours = [] } = useMiniTours(tournamentId)
   const { data: segments = [] } = useSegments(tournamentId)
-  const { data: draws = [] } = useAthleteDraws(tournamentId)
+  const zoned = usesZones(format)
+  const { data: draws = [] } = useAthleteDraws(zoned ? tournamentId : undefined)
   const { data: zoneJudges = [], isPending: zoneJudgesPending } = useZoneJudges(tournamentId)
   const { data: authors } = useCatchAuthors(catches)
   const { refresh, isFetching: refreshing } = useRefreshTournament(tournamentId)
@@ -87,12 +89,13 @@ export function IndividualConsole({
     if (!user) return [] as ZoneCode[]
     if (assignedZone) return [assignedZone]
     if (isOrg) return zoneCodes(format) as ZoneCode[]
-    return zoneJudges.filter((j) => j.user_id === user.id).map((j) => j.zone)
+    return zoneJudges.filter((j) => j.user_id === user.id).flatMap((j) => j.zone === null ? [] : [j.zone])
   }, [user, isOrg, zoneJudges, format, assignedZone])
 
+  const canJudgeTournament = isOrg || zoneJudges.some((judge) => judge.user_id === user?.id && judge.zone === null)
   const [orgZone, setOrgZone] = useState<ZoneCode | null>(null)
   const zone: ZoneCode | null =
-    myZones.length === 0 ? null : orgZone && myZones.includes(orgZone) ? orgZone : myZones[0]!
+    !zoned || myZones.length === 0 ? null : orgZone && myZones.includes(orgZone) ? orgZone : myZones[0]!
 
   const phase = getCurrentPhase(activeTournament, segments, now)
   const scheduleTour = tourNumberFromPhase(phase)
@@ -165,7 +168,7 @@ export function IndividualConsole({
     : null
   const editTargetLabel = activeEditMini
     ? editingMiniTourId
-      ? `${activeEditMini.tour_number === 1 ? 'I' : 'II'} тур · МТ ${activeEditMini.mini_number}`
+      ? `Тур ${activeEditMini.tour_number} · МТ ${activeEditMini.mini_number}`
       : weighLabel
     : null
   const msLeft =
@@ -176,7 +179,7 @@ export function IndividualConsole({
     msLeft != null && (phase?.kind === 'active' || phase?.kind === 'gap') ? Math.ceil(msLeft / 60_000) : null
 
   const athletes = useMemo(() => {
-    if (!zone || !weighTarget.slot) return []
+    if ((zoned && !zone) || !weighTarget.slot) return []
     const inZone = new Set(
       draws
         .filter(
@@ -189,16 +192,17 @@ export function IndividualConsole({
     )
     const needle = search.trim().toLocaleLowerCase('ru')
     return entries
+      .filter((entry) => zoned || entry.status === 'registered' || entry.status === 'confirmed')
       .flatMap((entry) =>
         (entry.roster ?? [])
-          .filter((m) => m.role === 'athlete' && inZone.has(m.id))
+          .filter((m) => m.role === 'athlete' && (!zoned || inZone.has(m.id)))
           .map((member) => {
-            const draw = draws.find(
+            const draw = zoned ? draws.find(
               (d) =>
                 d.roster_member_id === member.id &&
                 d.tour_number === weighTarget.slot!.tour &&
                 d.mini_number === weighTarget.slot!.mini,
-            )
+            ) : undefined
             const rows = memberMiniCatches(member.id, weighMiniId, catches)
             const weight = rows.reduce((s, c) => s + c.weight_grams, 0)
             return {
@@ -223,7 +227,7 @@ export function IndividualConsole({
           a.sector - b.sector ||
           a.member.full_name_snapshot.localeCompare(b.member.full_name_snapshot, 'ru'),
       )
-  }, [zone, weighTarget.slot, draws, entries, search, catches, weighMiniId])
+  }, [zoned, zone, weighTarget.slot, draws, entries, search, catches, weighMiniId])
 
   const weighedCount = useMemo(() => athletes.filter((a) => a.weight > 0).length, [athletes])
 
@@ -237,7 +241,7 @@ export function IndividualConsole({
   )
 
   const addAthleteOptions = useMemo(() => {
-    if (!zone || !addMiniTourId) return [] as { value: string; label: string; entryId: string }[]
+    if ((zoned && !zone) || !addMiniTourId) return [] as { value: string; label: string; entryId: string }[]
     const mini = miniTours.find((m) => m.id === addMiniTourId)
     if (!mini) return []
     const inZone = new Set(
@@ -249,16 +253,17 @@ export function IndividualConsole({
         .map((d) => d.roster_member_id),
     )
     return entries
+      .filter((entry) => zoned || entry.status === 'registered' || entry.status === 'confirmed')
       .flatMap((entry) =>
         (entry.roster ?? [])
-          .filter((m) => m.role === 'athlete' && inZone.has(m.id))
+          .filter((m) => m.role === 'athlete' && (!zoned || inZone.has(m.id)))
           .map((member) => {
-            const draw = draws.find(
+            const draw = zoned ? draws.find(
               (d) =>
                 d.roster_member_id === member.id &&
                 d.tour_number === mini.tour_number &&
                 d.mini_number === mini.mini_number,
-            )
+            ) : undefined
             const sector =
               activeTournament.draw_zones_only || !draw ? '' : ` · сектор ${draw.sector}`
             return {
@@ -269,11 +274,11 @@ export function IndividualConsole({
           }),
       )
       .sort((a, b) => a.label.localeCompare(b.label, 'ru'))
-  }, [zone, addMiniTourId, miniTours, draws, entries, activeTournament.draw_zones_only])
+  }, [zoned, zone, addMiniTourId, miniTours, draws, entries, activeTournament.draw_zones_only])
 
   /** Журнал зоны: все уловы спортсменов, которые в этом туре ловили в зоне судьи. */
   const resultGroups = useMemo(() => {
-    if (!zone) return []
+    if (zoned && !zone) return []
     const memberIdsInZone = new Set(
       draws
         .filter((d) => d.zone === zone && d.tour_number === tourNumber)
@@ -281,20 +286,21 @@ export function IndividualConsole({
     )
     const tourMiniIds = new Set(tourMinis.map((m) => m.id))
     return entries
+      .filter((entry) => zoned || entry.status === 'registered' || entry.status === 'confirmed')
       .flatMap((entry) =>
         (entry.roster ?? [])
-          .filter((m) => m.role === 'athlete' && memberIdsInZone.has(m.id))
+          .filter((m) => m.role === 'athlete' && (!zoned || memberIdsInZone.has(m.id)))
           .map((member) => {
             const rows = catches
               .filter((c) => c.roster_member_id === member.id && tourMiniIds.has(c.mini_tour_id))
               .sort((a, b) => a.created_at.localeCompare(b.created_at))
             const weight = rows.reduce((s, c) => s + c.weight_grams, 0)
-            const draw = draws.find(
+            const draw = zoned ? draws.find(
               (d) =>
                 d.roster_member_id === member.id &&
                 d.tour_number === tourNumber &&
                 d.mini_number === (weighTarget.slot?.mini ?? 1),
-            )
+            ) : undefined
             return {
               member,
               entry,
@@ -307,7 +313,7 @@ export function IndividualConsole({
       )
       .filter((a) => a.rows.length > 0)
       .sort((a, b) => a.member.full_name_snapshot.localeCompare(b.member.full_name_snapshot, 'ru'))
-  }, [zone, draws, tourNumber, tourMinis, entries, catches, weighTarget.slot?.mini])
+  }, [zoned, zone, draws, tourNumber, tourMinis, entries, catches, weighTarget.slot?.mini])
 
   const editingFromGrid = athletes.find((a) => a.member.id === editingMemberId) ?? null
   const editingFromAdd = useMemo(() => {
@@ -353,7 +359,7 @@ export function IndividualConsole({
   }, [weighMiniId, tourMinis, addMiniTourId])
 
   const fishingDone = isFishingComplete(activeTournament, segments, now)
-  const weighingDone = isZoneWeighingCompleted(zoneJudges, zone)
+  const weighingDone = isZoneWeighingCompleted(zoneJudges, zone, !zoned)
   const inputLocked = closed || weighingDone
 
   const invalidate = useCallback(async () => {
@@ -364,7 +370,7 @@ export function IndividualConsole({
 
   const weighDoneMutation = useMutation({
     mutationFn: (completed: boolean) => {
-      if (!tournamentId || !zone) throw new Error('Нет зоны')
+      if (zoned && !zone) throw new Error('Нет зоны')
       return setZoneWeighingCompleted({ tournamentId, zone, completed })
     },
     onSuccess: async () => {
@@ -396,7 +402,7 @@ export function IndividualConsole({
       species?: string | null
     }) => {
       if (closed) throw new Error('Турнир завершён')
-      if (weighingDone) throw new Error('Взвешивание зоны завершено — нажмите «Продолжить взвешивание»')
+      if (weighingDone) throw new Error('Взвешивание завершено — нажмите «Продолжить взвешивание»')
       if (speciesOn && !input.species) throw new Error('Выберите вид рыбы')
       const belowMin = minFishWeightG != null && input.grams < minFishWeightG
       return addCatch({
@@ -468,16 +474,16 @@ export function IndividualConsole({
   if (!isOrg && zoneJudgesPending && !assignedZone) {
     return (
       <Text size="sm" c="dimmed" p="md">
-        Загрузка зоны…
+        Загрузка назначения…
       </Text>
     )
   }
 
-  if (myZones.length === 0) {
+  if (zoned ? myZones.length === 0 : !canJudgeTournament) {
     return (
       <EmptyState
         title="Пульт судьи"
-        description="Вас ещё не назначили на зону этого турнира. Попросите организатора добавить вас в «Судьи зон»."
+        description="Вас ещё не назначили судить этот турнир. Попросите организатора добавить вас в разделе «Судьи»."
       />
     )
   }
@@ -490,6 +496,13 @@ export function IndividualConsole({
   return (
     <div className={`pc-judge-console ${swipeLocked ? 'pc-judge-console--locked' : ''}`}>
       <Stack gap="sm" className="pc-judge-console-header">
+        {!isOrg && !weighingDone && (activeTournament.status === 'published' || activeTournament.status === 'live') && (
+          <details>
+            <summary>Внести итоги тура</summary>
+            <TourProtocolEditor tournament={activeTournament} judgeZone={zone} />
+          </details>
+        )}
+
         {closed && (
           <Text size="sm" c="dimmed">
             Турнир завершён. Взвешивание закрыто до перезапуска.
@@ -503,11 +516,11 @@ export function IndividualConsole({
             {showVenueMap && <VenueMapView venueMap={activeTournament.venue_map} height={220} />}
           </Stack>
         )}
-        {fishingDone && !closed && (
+        {fishingDone && !closed && (zoned || zoneJudges.some((judge) => judge.zone === null)) && (
           <Group justify="space-between" align="center" wrap="wrap" gap="xs">
             <Text size="sm" c={weighingDone ? 'teal' : 'dimmed'}>
               {weighingDone
-                ? `Зона ${zone}: взвешивание отмечено как завершённое`
+                ? 'Взвешивание отмечено как завершённое'
                 : 'Ловля окончена — вес пишется в последний мини-тур'}
             </Text>
             <Button
@@ -515,10 +528,10 @@ export function IndividualConsole({
               color={weighingDone ? 'gray' : 'signal'}
               variant={weighingDone ? 'light' : 'filled'}
               loading={weighDoneMutation.isPending}
-              disabled={!zone}
+              disabled={zoned && !zone}
               onClick={() => {
                 if (!weighingDone) {
-                  if (!window.confirm(`Отметить взвешивание зоны ${zone} как завершённое?`)) return
+                  if (!window.confirm(`Отметить взвешивание ${zoned ? `зоны ${zone}` : 'турнира'} как завершённое?`)) return
                 }
                 setEditingMemberId(null)
                 weighDoneMutation.mutate(!weighingDone)
@@ -555,8 +568,8 @@ export function IndividualConsole({
         )}
         <Group justify="space-between" align="center" wrap="wrap" gap="xs">
           <Group gap="xs">
-            <Badge color={zone === 'A' ? 'zoneA' : 'zoneB'} size="lg" variant="filled">
-              Зона {zone}
+            <Badge color={zone === 'A' ? 'zoneA' : zone === 'B' ? 'zoneB' : 'signal'} size="lg" variant="filled">
+              {zoned ? `Зона ${zone}` : 'Весь турнир'}
             </Badge>
             <Badge variant="outline" color="gray" className="pc-tabular">
               {weighedCount}/{athletes.length}
@@ -572,11 +585,14 @@ export function IndividualConsole({
             >
               Обновить
             </Button>
-            <SegmentedControl
+            <Select
+              aria-label="Тур"
               size="xs"
+              w={100}
               value={String(tourNumber)}
-              onChange={(v) => setManualTour(Number(v))}
+              onChange={(value) => value && setManualTour(Number(value))}
               data={tourOptions}
+              allowDeselect={false}
             />
           </Group>
         </Group>
@@ -603,23 +619,25 @@ export function IndividualConsole({
               : null}
           </Text>
         )}
-        <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
-          <Text size="xs" c={weighLabel ? undefined : 'dimmed'} lineClamp={2}>
-            {weighLabel ? `Запишется в ${weighLabel}` : 'Сейчас некуда записать улов'}
-          </Text>
-          <Button
-            size="compact-xs"
-            variant={stepState.back ? 'filled' : 'default'}
-            color={stepState.back ? 'signal' : undefined}
-            disabled={!canStepBack}
-            onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
-            style={{ flexShrink: 0 }}
-          >
-            это ещё прошлый
-          </Button>
-        </Group>
+        {panel === 'console' && weighMiniId && (
+          <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+            <Text size="xs" lineClamp={2}>
+              {`Запишется в ${weighLabel}`}
+            </Text>
+            <Button
+              size="compact-xs"
+              variant={stepState.back ? 'filled' : 'default'}
+              color={stepState.back ? 'signal' : undefined}
+              disabled={!canStepBack}
+              onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
+              style={{ flexShrink: 0 }}
+            >
+              Предыдущий мини-тур
+            </Button>
+          </Group>
+        )}
 
-        {myZones.length > 1 && (
+        {zoned && myZones.length > 1 && (
           <SegmentedControl
             fullWidth
             value={zone ?? undefined}
@@ -656,63 +674,76 @@ export function IndividualConsole({
       >
         <section className="pc-judge-panel">
           <Stack gap="sm" h="100%">
-            <TextInput
-              placeholder="Поиск спортсмена"
-              leftSection={<IconSearch size={18} />}
-              value={search}
-              onChange={(e) => setSearch(e.currentTarget.value)}
-              size="md"
-            />
-            <div className="pc-judge-team-grid">
-              {athletes.length === 0 ? (
-                <Text c="dimmed" size="sm" ta="center" py="xl">
-                  {weighTarget.slot
-                    ? `Нет спортсменов в зоне ${zone} на этот мини-тур`
-                    : 'Сейчас некуда записать улов'}
+            {!weighMiniId ? (
+              <Stack gap="xs" align="start">
+                <Text size="sm" c="dimmed">
+                  {inputLocked ? (closed ? 'Турнир завершён. Запись уловов закрыта.' : 'Взвешивание завершено.')
+                    : tourMinis.length ? 'Сейчас нет мини-тура для быстрой записи.'
+                      : 'В этом туре нет мини-туров. Проверьте расписание.'}
                 </Text>
-              ) : (
-                athletes.map((row) => (
-                  <UnstyledButton
-                    key={row.member.id}
-                    className={`pc-judge-team-btn ${row.weight > 0 ? 'pc-judge-team-btn--done' : ''}`}
-                    onClick={() => {
-                      if (inputLocked) return
-                      setEditingMiniTourId(null)
-                      setEditingMemberId(row.member.id)
-                    }}
-                  >
-                    <Text fw={800} size="md" lineClamp={2} ta="center">
-                      {row.member.full_name_snapshot}
-                      {row.member.is_junior ? ' · Юн.' : ''}
+                {!inputLocked && tourMinis.length > 0 && (
+                  <Button color="signal" onClick={() => goToPanel('results')}>Добавить улов вручную</Button>
+                )}
+              </Stack>
+            ) : (
+              <>
+                <TextInput
+                  placeholder="Поиск спортсмена"
+                  leftSection={<IconSearch size={18} />}
+                  value={search}
+                  onChange={(e) => setSearch(e.currentTarget.value)}
+                  size="md"
+                />
+                <div className="pc-judge-team-grid">
+                  {athletes.length === 0 ? (
+                    <Text c="dimmed" size="sm" ta="center" py="xl">
+                      {zoned ? `Нет спортсменов в зоне ${zone} на этот мини-тур` : 'Нет спортсменов на этот мини-тур'}
                     </Text>
-                    <Text size="xs" c="dimmed" ta="center" mt={2} lineClamp={1}>
-                      {activeTournament.draw_zones_only
-                        ? row.teamName
-                        : `${row.teamName} · сектор ${row.sector || '—'}`}
-                    </Text>
-                    <Text
-                      className="pc-tabular"
-                      size="sm"
-                      c={row.weight > 0 ? 'signal' : 'dimmed'}
-                      mt={4}
-                      ta="center"
-                    >
-                      {row.weight > 0
-                        ? `${row.weight} г${row.rows.length > 1 ? ` · ${row.rows.length}` : ''}`
-                        : '—'}
-                    </Text>
-                  </UnstyledButton>
-                ))
-              )}
-            </div>
+                  ) : (
+                    athletes.map((row) => (
+                      <UnstyledButton
+                        key={row.member.id}
+                        className={`pc-judge-team-btn ${row.weight > 0 ? 'pc-judge-team-btn--done' : ''}`}
+                        onClick={() => {
+                          if (inputLocked) return
+                          setEditingMiniTourId(null)
+                          setEditingMemberId(row.member.id)
+                        }}
+                      >
+                        <Text fw={800} size="md" lineClamp={2} ta="center">
+                          {row.member.full_name_snapshot}
+                          {row.member.is_junior ? ' · Юн.' : ''}
+                        </Text>
+                        <Text size="xs" c="dimmed" ta="center" mt={2} lineClamp={1}>
+                          {!zoned || activeTournament.draw_zones_only
+                            ? row.teamName
+                            : `${row.teamName} · сектор ${row.sector || '—'}`}
+                        </Text>
+                        <Text
+                          className="pc-tabular"
+                          size="sm"
+                          c={row.weight > 0 ? 'signal' : 'dimmed'}
+                          mt={4}
+                          ta="center"
+                        >
+                          {row.weight > 0
+                            ? `${row.weight} г${row.rows.length > 1 ? ` · ${row.rows.length}` : ''}`
+                            : '—'}
+                        </Text>
+                      </UnstyledButton>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
           </Stack>
         </section>
 
         <section className="pc-judge-panel">
           <Stack gap="sm" h="100%">
             <Text fw={700} size="sm">
-              Журнал зоны {zone}
-              {` · ${tourNumber === 1 ? 'I' : 'II'} тур`}
+              {zoned ? `Журнал зоны ${zone}` : 'Журнал уловов'}
+              {` · тур ${tourNumber}`}
             </Text>
 
             <Panel
@@ -729,14 +760,14 @@ export function IndividualConsole({
                     Добавить улов
                   </Text>
                   <Text size="xs" c="dimmed">
-                    Выберите мини-тур и спортсмена зоны, затем введите вес
+                    Выберите мини-тур и спортсмена, затем введите вес
                   </Text>
                 </div>
                 {inputLocked ? (
                   <Text size="sm" c="dimmed">
                     {closed
                       ? 'Турнир завершён — запись закрыта.'
-                      : 'Взвешивание зоны завершено. Нажмите «Продолжить взвешивание» выше, чтобы добавить улов.'}
+                      : 'Взвешивание завершено. Нажмите «Продолжить взвешивание» выше, чтобы добавить улов.'}
                   </Text>
                 ) : (
                   <>
@@ -761,7 +792,7 @@ export function IndividualConsole({
                         addMiniTourId
                           ? addAthleteOptions.length
                             ? 'Кто на зоне в этом МТ'
-                            : 'В этом МТ никого в зоне'
+                            : zoned ? 'В этом МТ никого в зоне' : 'Нет спортсменов'
                           : 'Сначала мини-тур'
                       }
                       data={addAthleteOptions}
@@ -809,7 +840,7 @@ export function IndividualConsole({
                           {row.member.is_junior ? ' · Юн.' : ''}
                         </Text>
                         <Text size="xs" c="dimmed" lineClamp={1}>
-                          {activeTournament.draw_zones_only
+                          {!zoned || activeTournament.draw_zones_only
                             ? row.teamName
                             : `${row.teamName} · сектор ${row.sector || '—'}`}
                         </Text>

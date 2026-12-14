@@ -55,6 +55,7 @@ import { V2Teams } from '../screens/v2/V2Teams'
 import { V2TournamentFrame } from '../screens/v2/V2TournamentFrame'
 import { V2TournamentOutlet } from '../screens/v2/context'
 import { HqScreen } from '../screens/staff/HqScreen'
+import { StaffTournamentsScreen } from '../screens/staff/StaffTournamentsScreen'
 import { TournamentScreen } from '../screens/staff/TournamentScreen'
 import { EntriesScreen } from '../screens/staff/EntriesScreen'
 import { PresetsScreen } from '../screens/staff/PresetsScreen'
@@ -170,7 +171,15 @@ export const router = createBrowserRouter([
       </RoleGuard>
     ),
     children: [
-      { index: true, element: <HqScreen /> },
+      { index: true, element: <StaffTournamentsScreen /> },
+      {
+        path: 'overview',
+        element: (
+          <RoleGuard allow={canManageTournament}>
+            <HqScreen />
+          </RoleGuard>
+        ),
+      },
       {
         path: 'tournament',
         element: (

@@ -9,6 +9,14 @@ export function legacyEngine(format: TournamentFormat): 'pikecup' | 'individual'
   return format.participants.catchUnit === 'entry' ? 'pikecup' : 'individual'
 }
 
+export function usesUniversalScoring(format: TournamentFormat): boolean {
+  return format.scoring.algorithm === 'universal'
+}
+
+export function usesZones(format: TournamentFormat): boolean {
+  return !usesUniversalScoring(format) || format.structure.zones.length > 0
+}
+
 export function isEntryCatch(format: TournamentFormat): boolean {
   return format.participants.catchUnit === 'entry'
 }
@@ -93,7 +101,7 @@ export function zoneFor(
   startZone: string | null | undefined,
   tourNumber: number,
 ): string | null {
-  if (!startZone) return null
+  if (!startZone || !usesZones(format)) return null
   const codes = zoneCodes(format)
   const startIndex = codes.indexOf(startZone)
   if (startIndex < 0) return startZone
@@ -194,5 +202,5 @@ export function formatSummary(format: TournamentFormat): string {
   const tours = format.structure.tours.map((t) => `${t.number}×${t.minis}`).join(', ')
   const zones = zoneCodes(format).join('/')
   const roster = `${format.participants.roster.minAthletes}–${format.participants.roster.maxAthletes}`
-  return `${legacyEngine(format)} · туры ${tours} · зоны ${zones} · состав ${roster}`
+  return `${usesUniversalScoring(format) ? 'Свой формат' : legacyEngine(format)} · туры ${tours} · зоны ${zones} · состав ${roster}`
 }

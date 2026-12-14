@@ -10,6 +10,7 @@ import {
 } from '../../features/tournament/hooks'
 import { useStaffTournament } from '../../features/tournament/StaffTournamentContext'
 import { useTournamentDayClosed } from '../../features/tournament/useTournamentDayClosed'
+import { getFormat, usesZones } from '../../features/tournament/formats'
 import type { ZoneCode, ZoneJudgeRow } from '../../features/tournament/types'
 import { ClosedDayNotice, EmptyState, PageHero, Panel } from '../../ui'
 
@@ -24,9 +25,9 @@ function ZoneJudgeColumn({
   onAssigned,
   closed,
 }: {
-  zone: ZoneCode
+  zone: ZoneCode | null
   title: string
-  color: 'zoneA' | 'zoneB'
+  color: 'zoneA' | 'zoneB' | 'signal'
   judges: ZoneJudgeRow[]
   candidates: { value: string; label: string }[]
   assignedIds: Set<string>
@@ -66,7 +67,7 @@ function ZoneJudgeColumn({
       style={{
         flex: 1,
         minWidth: 0,
-        borderLeft: `3px solid ${color === 'zoneA' ? 'var(--pc-zone-a)' : 'var(--pc-zone-b)'}`,
+        borderLeft: `3px solid ${color === 'zoneA' ? 'var(--pc-zone-a)' : color === 'zoneB' ? 'var(--pc-zone-b)' : 'var(--pc-signal)'}`,
       }}
     >
       <Group justify="space-between" gap="xs" mb="sm">
@@ -95,7 +96,7 @@ function ZoneJudgeColumn({
                 loading={removeMutation.isPending && removeMutation.variables === j.id}
                 onClick={() => {
                   const name = j.profile?.full_name ?? 'судью'
-                  if (!window.confirm(`Снять ${name} с зоны ${zone}?`)) return
+                  if (!window.confirm(`Снять ${name} с ${zone ? `зоны ${zone}` : 'турнира'}?`)) return
                   removeMutation.mutate(j.id)
                 }}
                 leftSection={<IconTrash size={14} />}
@@ -125,7 +126,7 @@ function ZoneJudgeColumn({
         loading={assignMutation.isPending}
         onClick={() => assignMutation.mutate()}
       >
-        Назначить на {zone}
+        Назначить на {zone ? `зону ${zone}` : 'турнир'}
       </Button>
       {assignMutation.isError && (
         <Text c="red" size="xs" mt="xs">
@@ -152,8 +153,6 @@ export function JudgesScreen({ embedded = false }: { embedded?: boolean }) {
   )
 
   const assignedIds = useMemo(() => new Set(judges.map((j) => j.user_id)), [judges])
-  const inA = judges.filter((j) => j.zone === 'A')
-  const inB = judges.filter((j) => j.zone === 'B')
 
   if (!tournament) {
     return (
@@ -164,17 +163,20 @@ export function JudgesScreen({ embedded = false }: { embedded?: boolean }) {
     )
   }
 
+  const zoned = usesZones(getFormat(tournament))
+  const scopes = zoned ? (['A', 'B'] as const) : [null]
+
   return (
     <Stack gap="lg" w="100%">
       {!embedded && (
         <PageHero
-          title="Судьи зон"
-          subtitle="Назначьте пользователей с ролью «Судья» на физические зоны A и B. Несколько судей на одну зону допустимы. Один судья — только одна зона в турнире."
+          title={zoned ? 'Судьи зон' : 'Судьи турнира'}
+          subtitle={zoned ? 'Один судья занимает одну зону в турнире.' : 'Назначенные судьи могут записывать уловы всех участников.'}
         />
       )}
       {embedded && (
         <Text size="sm" c="dimmed">
-          Несколько судей на одну зону можно. Один судья занимает только одну зону в этом турнире.
+          {zoned ? 'Один судья занимает одну зону в турнире.' : 'Назначенные судьи могут записывать уловы всех участников.'}
         </Text>
       )}
 
@@ -187,28 +189,20 @@ export function JudgesScreen({ embedded = false }: { embedded?: boolean }) {
       )}
 
       <Group align="stretch" grow preventGrowOverflow={false} wrap="wrap">
-        <ZoneJudgeColumn
-          zone="A"
-          title="Зона A"
-          color="zoneA"
-          judges={inA}
-          candidates={candidateOptions}
-          assignedIds={assignedIds}
-          tournamentId={tournament.id}
-          onAssigned={() => undefined}
-          closed={closed}
-        />
-        <ZoneJudgeColumn
-          zone="B"
-          title="Зона B"
-          color="zoneB"
-          judges={inB}
-          candidates={candidateOptions}
-          assignedIds={assignedIds}
-          tournamentId={tournament.id}
-          onAssigned={() => undefined}
-          closed={closed}
-        />
+        {scopes.map((zone) => (
+          <ZoneJudgeColumn
+            key={zone ?? 'tournament'}
+            zone={zone}
+            title={zone ? `Зона ${zone}` : 'Весь турнир'}
+            color={zone === 'A' ? 'zoneA' : zone === 'B' ? 'zoneB' : 'signal'}
+            judges={judges.filter((judge) => judge.zone === zone)}
+            candidates={candidateOptions}
+            assignedIds={assignedIds}
+            tournamentId={tournament.id}
+            onAssigned={() => undefined}
+            closed={closed}
+          />
+        ))}
       </Group>
     </Stack>
   )

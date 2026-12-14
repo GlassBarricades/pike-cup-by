@@ -793,10 +793,11 @@ export function isIndividualSumBoardOpen(
   catches: { mini_tour_id: string }[],
   miniTours: { id: string; tour_number: number }[],
   tournamentStatus?: string | null,
+  tourNumbers = [1, 2],
 ): boolean {
   if (tournamentStatus === 'finished') return true
   const tours = toursWithCatches(catches, miniTours)
-  return tours.has(1) && tours.has(2)
+  return tourNumbers.every((tour) => tours.has(tour))
 }
 
 function gapFromSorted(sorted: StandingRow[], entryId: string, weightOf: (row: StandingRow) => number, placeOf: (row: StandingRow) => number): GapInfo {

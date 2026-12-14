@@ -203,6 +203,18 @@ export type TournamentRosterMember = {
   draw_slip?: DrawSlip | null
 }
 
+export type TourProtocolResult = {
+  id: string
+  tournament_id: string
+  tour_number: number
+  entry_id: string
+  roster_member_id: string | null
+  weight_grams: number
+  fish_count: number
+  created_by: string | null
+  updated_by: string | null
+}
+
 export type CatchRow = {
   id: string
   tournament_id: string
@@ -249,7 +261,7 @@ export type ZoneJudgeRow = {
   id: string
   tournament_id: string
   user_id: string
-  zone: ZoneCode
+  zone: ZoneCode | null
   weighing_completed_at?: string | null
   created_at: string
   profile?: { id: string; full_name: string | null; role: string }
@@ -260,7 +272,7 @@ export type ZoneJudgeAssignment = {
   id: string
   tournament_id: string
   user_id: string
-  zone: ZoneCode
+  zone: ZoneCode | null
   tournament: Tournament
 }
 

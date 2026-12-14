@@ -1,8 +1,8 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { Text } from '@mantine/core'
-import { Outlet, useParams } from 'react-router-dom'
+import { Navigate, Outlet, useParams } from 'react-router-dom'
 import { useCheerSync } from '../../features/tournament/cheer'
-import { getFormat, isAthleteCatch, usesAthleteDraw } from '../../features/tournament/formats'
+import { getFormat, isAthleteCatch, usesAthleteDraw, usesZones } from '../../features/tournament/formats'
 import { computeResults, type TournamentResults } from '../../features/tournament/formats/results'
 import {
   useAthleteDraws,
@@ -11,6 +11,7 @@ import {
   useMiniTours,
   useSegments,
   useTournament,
+  useTourProtocol,
 } from '../../features/tournament/hooks'
 import {
   buildIndividualRace,
@@ -26,6 +27,7 @@ import type {
   ScheduleSegment,
   Tournament,
   TournamentEntry,
+  TourProtocolResult,
 } from '../../features/tournament/types'
 import { useNow } from '../../features/tournament/useNow'
 
@@ -36,6 +38,7 @@ export type V2TournamentValue = {
   miniTours: MiniTour[]
   segments: ScheduleSegment[]
   draws: AthleteDraw[]
+  protocol: TourProtocolResult[]
   results: TournamentResults
   race: RaceData
   story: DayStory
@@ -54,9 +57,12 @@ export function V2TournamentProvider({ children }: { children: ReactNode }) {
   const tournamentQuery = useTournament(tournamentId)
   const id = tournamentQuery.data?.id
   const format = tournamentQuery.data ? getFormat(tournamentQuery.data) : null
-  const needsDraws = format ? usesAthleteDraw(format) || isAthleteCatch(format) : false
+  const zoneless = format != null && !usesZones(format)
+  const needsDraws = format != null && !zoneless && (usesAthleteDraw(format) || isAthleteCatch(format))
   const entriesQuery = useEntries(id)
   const catchesQuery = useCatches(id)
+  const protocolQuery = useTourProtocol(id)
+  const protocol = protocolQuery.data ?? []
   const miniQuery = useMiniTours(id)
   const segmentsQuery = useSegments(id)
   const drawsQuery = useAthleteDraws(needsDraws ? id : undefined)
@@ -70,17 +76,17 @@ export function V2TournamentProvider({ children }: { children: ReactNode }) {
   const draws = drawsQuery.data ?? []
 
   const results = useMemo(() => {
-    if (!tournament) return null
-    return computeResults({ tournament, entries, catches, miniTours, draws })
-  }, [tournament, entries, catches, miniTours, draws])
+    if (!tournament || zoneless) return null
+    return computeResults({ tournament, entries, catches, miniTours, draws, protocol })
+  }, [tournament, entries, catches, miniTours, draws, protocol, zoneless])
 
   const race = useMemo(() => {
-    if (!tournament || !format) return null
+    if (!tournament || !format || zoneless) return null
     if (isAthleteCatch(format)) {
       return buildIndividualRace(format, tournament, entries, catches, miniTours, segments, draws)
     }
     return buildRace(tournament, entries, catches, miniTours, segments)
-  }, [tournament, format, entries, catches, miniTours, segments, draws])
+  }, [tournament, format, entries, catches, miniTours, segments, draws, zoneless])
 
   const story = useMemo(
     () =>
@@ -90,11 +96,18 @@ export function V2TournamentProvider({ children }: { children: ReactNode }) {
     [tournament, race, entries, catches, miniTours, segments, now, draws],
   )
 
+  if (protocolQuery.isError) return <Text c="red">Не удалось загрузить итоги туров.</Text>
+
+  if (tournament && zoneless) {
+    return <Navigate to={`/tournament/${tournament.id}?tab=results`} replace />
+  }
+
   if (
     tournamentQuery.isLoading ||
     (id &&
       (entriesQuery.isLoading ||
         catchesQuery.isLoading ||
+        protocolQuery.isLoading ||
         miniQuery.isLoading ||
         segmentsQuery.isLoading ||
         (needsDraws && drawsQuery.isLoading)))
@@ -105,7 +118,7 @@ export function V2TournamentProvider({ children }: { children: ReactNode }) {
 
   return (
     <V2TournamentContext.Provider
-      value={{ tournament, entries, catches, miniTours, segments, draws, results, race, story }}
+      value={{ tournament, entries, catches, miniTours, segments, draws, protocol, results, race, story }}
     >
       {children}
     </V2TournamentContext.Provider>

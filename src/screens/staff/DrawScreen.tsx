@@ -387,7 +387,7 @@ export function DrawScreen() {
                                   : 'Бумажка'
                             }
                             nothingFoundMessage="Нет свободных бумажек"
-                            disabled={closed || slips.length === 0 || slipMutation.isPending}
+                            disabled={(closed && tournament.status !== 'draft') || slips.length === 0 || slipMutation.isPending}
                             rightSection={assigning ? <Loader size={16} /> : undefined}
                             rightSectionPointerEvents={assigning ? 'none' : undefined}
                             style={{ flex: '1 1 14rem' }}

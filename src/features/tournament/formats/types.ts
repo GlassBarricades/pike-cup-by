@@ -76,7 +76,7 @@ export const tournamentFormatSchema = z
     version: z.literal(2),
     structure: z.object({
       tours: z.array(tourSchema).min(1),
-      zones: z.array(zoneSchema).min(1),
+      zones: z.array(zoneSchema),
       zoneRotation: z.enum(['swap_pairs', 'cycle', 'fixed', 'redraw_each_tour']),
     }),
     participants: z.object({
@@ -106,6 +106,7 @@ export const tournamentFormatSchema = z
       minFishWeightG: z.number().int().min(0).max(50000).nullable().default(null),
     }),
     scoring: z.object({
+      algorithm: z.literal('universal').optional(),
       group: z.enum(['zone_tour', 'tour']),
       zeroPlace: z.enum(['group_size', 'group_size_plus_one']),
       tieAverage: z.boolean(),
@@ -137,6 +138,13 @@ export const tournamentFormatSchema = z
         path: ['standings', 'team'],
         message: 'Режим «только личный» не допускает командный зачёт',
       })
+    }
+    if (format.structure.zones.length === 0 && format.scoring.algorithm !== 'universal') {
+      ctx.addIssue({ code: 'custom', path: ['structure', 'zones'], message: 'Для этого формата нужна хотя бы одна зона' })
+    }
+    if (format.structure.zones.length === 0 &&
+      (format.scoring.group !== 'tour' || format.draw.method !== 'none' || format.draw.zonesOnly)) {
+      ctx.addIssue({ code: 'custom', path: ['structure', 'zones'], message: 'Без зон доступны зачёт по всему туру и турнир без жеребьёвки' })
     }
     if (format.structure.zoneRotation === 'swap_pairs' && format.structure.zones.length !== 2) {
       ctx.addIssue({

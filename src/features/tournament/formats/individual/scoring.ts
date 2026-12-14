@@ -1,4 +1,6 @@
+import type { TourProtocolResult } from '../../types'
 import type { TournamentFormat } from '../types'
+import { usesZones, zoneFor } from '../capabilities'
 import {
   entryTeamName,
   isSoloEntry,
@@ -101,8 +103,8 @@ function rankByWeight(
 }
 
 function compareTiebreakers(
-  a: { placeSum: number; totalWeight: number; bestTourWeight: number; lastTourWeight: number },
-  b: { placeSum: number; totalWeight: number; bestTourWeight: number; lastTourWeight: number },
+  a: { placeSum: number; totalWeight: number; bestTourWeight: number; lastTourWeight: number; tours?: TourResult[] },
+  b: { placeSum: number; totalWeight: number; bestTourWeight: number; lastTourWeight: number; tours?: TourResult[] },
   format: TournamentFormat,
 ): number {
   if (a.placeSum !== b.placeSum) return a.placeSum - b.placeSum
@@ -114,7 +116,13 @@ function compareTiebreakers(
     if (tb.kind === 'last_tour_weight' && a.lastTourWeight !== b.lastTourWeight) {
       return b.lastTourWeight - a.lastTourWeight
     }
-    // zone_weight is handled in entry-level (PikeCup) scoring; ignore for athletes
+    if (tb.kind === 'zone_weight' && format.participants.catchUnit === 'entry') {
+      const weightInZone = (row: typeof a) => row.tours?.reduce(
+        (weight, tour) => weight + (tour.zone === tb.zone ? tour.weight : 0), 0,
+      ) ?? 0
+      const diff = weightInZone(b) - weightInZone(a)
+      if (diff !== 0) return diff
+    }
   }
   return 0
 }
@@ -135,7 +143,10 @@ function weightForAthleteTour(
   tourNumber: number,
   catches: CatchRow[],
   miniTours: MiniTour[],
+  protocol: TourProtocolResult[] = [],
 ): number {
+  const saved = protocol.find((row) => row.roster_member_id === rosterMemberId && row.tour_number === tourNumber)
+  if (saved) return saved.weight_grams
   const miniIds = new Set(miniTours.filter((m) => m.tour_number === tourNumber).map((m) => m.id))
   return catches
     .filter((c) => c.roster_member_id === rosterMemberId && miniIds.has(c.mini_tour_id))
@@ -150,18 +161,27 @@ function rankTourPlaces(
   miniTours: MiniTour[],
   draws: AthleteDraw[],
   zoneByTourMember: Map<string, string | null>,
+  protocol: TourProtocolResult[] = [],
 ): Map<string, number> {
   type Row = { id: string; weight: number; zone: string | null }
   const rows: Row[] = pool.map(({ member }) => {
-    const zone = athleteZoneForTour(member.id, tour, draws)
+    const zone = usesZones(format) ? athleteZoneForTour(member.id, tour, draws) : null
     zoneByTourMember.set(`${member.id}:${tour}`, zone)
     return {
       id: member.id,
-      weight: weightForAthleteTour(member.id, tour, catches, miniTours),
+      weight: weightForAthleteTour(member.id, tour, catches, miniTours, protocol),
       zone,
     }
   })
 
+  return rankTourRows(rows, format)
+}
+
+function rankTourRows(
+  rows: { id: string; weight: number; zone: string | null }[],
+  format: TournamentFormat,
+): Map<string, number> {
+  type Row = (typeof rows)[number]
   const placeMap = new Map<string, number>()
   if (format.scoring.group === 'tour') {
     const ranked = rankByWeight(
@@ -196,11 +216,12 @@ function buildAthleteRows(
   catches: CatchRow[],
   miniTours: MiniTour[],
   format: TournamentFormat,
+  protocol: TourProtocolResult[] = [],
 ): AthleteStandingRow[] {
   const fallbackN = pool.length
   return pool.map(({ entry, member }) => {
     const tours: TourResult[] = tourNumbers.map((tour) => {
-      const weight = weightForAthleteTour(member.id, tour, catches, miniTours)
+      const weight = weightForAthleteTour(member.id, tour, catches, miniTours, protocol)
       const zone = zoneByTourMember.get(`${member.id}:${tour}`) ?? null
       const placeMap = placesByTour.get(tour)!
       const place = placeMap.get(member.id) ?? zeroPlaceValue(fallbackN, format)
@@ -295,16 +316,17 @@ function rankPool(
   catches: CatchRow[],
   miniTours: MiniTour[],
   draws: AthleteDraw[],
+  protocol: TourProtocolResult[] = [],
 ): AthleteStandingRow[] {
   const zoneByTourMember = new Map<string, string | null>()
   const placesByTour = new Map<number, Map<string, number>>()
   for (const tour of tourNumbers) {
     placesByTour.set(
       tour,
-      rankTourPlaces(pool, tour, format, catches, miniTours, draws, zoneByTourMember),
+      rankTourPlaces(pool, tour, format, catches, miniTours, draws, zoneByTourMember, protocol),
     )
   }
-  return buildAthleteRows(pool, placesByTour, tourNumbers, zoneByTourMember, catches, miniTours, format)
+  return buildAthleteRows(pool, placesByTour, tourNumbers, zoneByTourMember, catches, miniTours, format, protocol)
 }
 
 /**
@@ -317,6 +339,7 @@ export function computeIndividualResults(
   catches: CatchRow[],
   miniTours: MiniTour[],
   draws: AthleteDraw[],
+  protocol: TourProtocolResult[] = [],
 ): IndividualResults {
   const active = entries.filter((e) => e.status === 'registered' || e.status === 'confirmed')
   const allMembers: MemberRef[] = active.flatMap((entry) =>
@@ -328,7 +351,7 @@ export function computeIndividualResults(
   const tourNumbers = format.structure.tours.map((t) => t.number)
   const separate = format.participants.juniors.separateStandings
 
-  const openRows = rankPool(allMembers, tourNumbers, format, catches, miniTours, draws)
+  const openRows = rankPool(allMembers, tourNumbers, format, catches, miniTours, draws, protocol)
   const teams = buildTeamRows(active, openRows, tourNumbers, format)
 
   if (!separate) {
@@ -340,11 +363,72 @@ export function computeIndividualResults(
   }
 
   const juniorMembers = allMembers.filter((ref) => ref.member.is_junior)
-  const juniorRows = rankPool(juniorMembers, tourNumbers, format, catches, miniTours, draws)
+  const juniorRows = rankPool(juniorMembers, tourNumbers, format, catches, miniTours, draws, protocol)
 
   return {
     athletes: assignFinalPlaces(openRows, format),
     juniors: assignFinalPlaces(juniorRows, format),
     teams,
   }
+}
+
+
+export function computeEntryResults(
+  format: TournamentFormat,
+  entries: TournamentEntry[],
+  catches: CatchRow[],
+  miniTours: MiniTour[],
+  protocol: TourProtocolResult[] = [],
+): IndividualResults {
+  const teams = entries
+    .filter((entry) => entry.status === 'registered' || entry.status === 'confirmed')
+    .map((entry): TeamStandingRow => {
+      const members = (entry.roster ?? []).filter((member) => member.role === 'athlete')
+        .sort((a, b) => a.slot - b.slot)
+      return {
+        entryId: entry.id,
+        teamId: entry.team_id,
+        teamName: entryTeamName(entry),
+        athleteIds: members.map((member) => member.id),
+        athleteNames: members.map((member) => member.full_name_snapshot),
+        tours: format.structure.tours.map(({ number }) => ({
+          tour: number, zone: zoneFor(format, entry.start_zone, number), weight: 0, place: 0,
+        })),
+        placeSum: 0,
+        totalWeight: 0,
+        bestTourWeight: 0,
+        lastTourWeight: 0,
+        finalPlace: 0,
+      }
+    })
+  const teamsById = new Map(teams.map((team) => [team.entryId, team]))
+  const tourIndex = new Map(format.structure.tours.map((tour, index) => [tour.number, index]))
+  const minis = new Map(miniTours.map((mini) => [mini.id, tourIndex.get(mini.tour_number)]))
+  for (const caught of catches) {
+    const index = minis.get(caught.mini_tour_id)
+    const team = teamsById.get(caught.entry_id)
+    if (team && index !== undefined) team.tours[index].weight += caught.weight_grams
+  }
+
+  for (const row of protocol) {
+    const index = tourIndex.get(row.tour_number)
+    const team = teamsById.get(row.entry_id)
+    if (row.roster_member_id === null && team && index !== undefined) team.tours[index].weight = row.weight_grams
+  }
+
+  for (const index of tourIndex.values()) {
+    const ranked = rankTourRows(teams.map((team) => ({ ...team.tours[index], id: team.entryId })), format)
+    for (const team of teams) {
+      const tour = team.tours[index]
+      tour.place = ranked.get(team.entryId)!
+      team.placeSum += tour.place
+      team.totalWeight += tour.weight
+      team.bestTourWeight = Math.max(team.bestTourWeight, tour.weight)
+      team.lastTourWeight = tour.weight
+    }
+  }
+
+  teams.sort((a, b) => compareTiebreakers(a, b, format))
+  teams.forEach((team, index) => { team.finalPlace = index + 1 })
+  return { teams, athletes: [], juniors: [] }
 }

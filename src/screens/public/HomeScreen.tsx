@@ -1,9 +1,6 @@
 import { Badge, Button, Group, Stack, Text, Title, UnstyledButton } from '@mantine/core'
-import { IconClipboardList, IconSettings } from '@tabler/icons-react'
 import { Link } from 'react-router-dom'
 import { useMemo } from 'react'
-import { useAuth } from '../../features/auth/AuthProvider'
-import { canManageRoles, isStaff } from '../../features/auth/permissions'
 import {
   useActiveTournament,
   useCatches,
@@ -58,7 +55,6 @@ function formatHomeDateLine(now: Date) {
 }
 
 export function HomeScreen() {
-  const { role } = useAuth()
   const now = useNow(5_000)
   const { data: tournament, isLoading: activeLoading } = useActiveTournament()
   const { data: leagues = [], isLoading: leaguesLoading } = useLeagues()
@@ -111,8 +107,6 @@ export function HomeScreen() {
 
   const live = stage === 'live'
   const showWeighed = !live && weighedProgress && weighedProgress.total > 0
-  const showStaff = isStaff(role)
-  const showAdmin = canManageRoles(role)
 
   return (
     <div className="pc-page">
@@ -125,41 +119,11 @@ export function HomeScreen() {
           <Text size="sm" c="dimmed">
             Рыболовный спорт Республики Беларусь — лиги, этапы и фестивали.
           </Text>
-          {(showWeighed || showStaff || showAdmin) && (
+          {showWeighed && (
             <Group gap={8} wrap="wrap">
-              {showWeighed && (
-                <Badge variant="outline" color="gray" size="lg" radius={0}>
-                  Взвешено · {weighedProgress.weighed}/{weighedProgress.total}
-                </Badge>
-              )}
-              {showStaff && (
-                <Badge
-                  variant="light"
-                  color="gray"
-                  size="lg"
-                  radius={0}
-                  component={Link}
-                  to="/staff"
-                  leftSection={<IconClipboardList size={14} />}
-                  style={{ cursor: 'pointer', minHeight: 28 }}
-                >
-                  Штаб
-                </Badge>
-              )}
-              {showAdmin && (
-                <Badge
-                  variant="light"
-                  color="gray"
-                  size="lg"
-                  radius={0}
-                  component={Link}
-                  to="/admin"
-                  leftSection={<IconSettings size={14} />}
-                  style={{ cursor: 'pointer', minHeight: 28 }}
-                >
-                  Админ
-                </Badge>
-              )}
+              <Badge variant="outline" color="gray" size="lg" radius={0}>
+                Взвешено · {weighedProgress.weighed}/{weighedProgress.total}
+              </Badge>
             </Group>
           )}
         </Stack>

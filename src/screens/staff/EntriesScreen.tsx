@@ -8,7 +8,7 @@ import {
   deleteEntry,
   lockAllRosters,
 } from '../../features/tournament/api'
-import { getFormat, isIndividual } from '../../features/tournament/formats'
+import { allowsSoloAthletes, allowsTeams, getFormat, isIndividual, usesUniversalScoring } from '../../features/tournament/formats'
 import { tournamentKeys, useEntries, useTeamsCatalog } from '../../features/tournament/hooks'
 import { useStaffTournament } from '../../features/tournament/StaffTournamentContext'
 import { useTournamentDayClosed } from '../../features/tournament/useTournamentDayClosed'
@@ -17,7 +17,7 @@ import {
   isSoloEntry,
   type TeamQuota,
 } from '../../features/tournament/types'
-import { ClosedDayNotice, EmptyState, PageHero, Panel, SectionTitle } from '../../ui'
+import { ClosedDayNotice, EmptyState, Panel, SectionTitle } from '../../ui'
 
 export function EntriesScreen() {
   const { selected: tournament } = useStaffTournament()
@@ -41,7 +41,10 @@ export function EntriesScreen() {
     entries.map((e) => e.team_id).filter((id): id is string => Boolean(id)),
   )
   const available = teams.filter((t) => !enteredIds.has(t.id))
-  const individualEnabled = format ? isIndividual(format) : false
+  const canAddTeams = format ? allowsTeams(format) : false
+  const canAddSolo = format ? allowsSoloAthletes(format) : false
+  const showQuota = format ? !usesUniversalScoring(format) && !isIndividual(format) : false
+  const addClosed = closed && tournament?.status !== 'draft'
   const roster = format?.participants.roster
 
   const addMutation = useMutation({
@@ -62,7 +65,7 @@ export function EntriesScreen() {
           await createEntryFromTeam({
             tournamentId: tournament!.id,
             teamId,
-            quota,
+            quota: showQuota ? quota : 'open',
             contactPhone: phone || undefined,
             format: format ?? undefined,
             extraRoster,
@@ -149,18 +152,9 @@ export function EntriesScreen() {
 
   return (
     <Stack gap="lg">
-      <PageHero
-        title="Заявки на турнир"
-        subtitle={
-          format
-            ? `Можно выбрать несколько команд. Состав: ${format.participants.roster.minAthletes}–${format.participants.roster.maxAthletes} спортсменов в справочнике (копируется в снимок турнира).`
-            : 'Выберите турнир.'
-        }
-      />
-
       {closed && <ClosedDayNotice />}
 
-      <Panel>
+      {canAddTeams && <Panel>
         <Stack gap="md">
           <MultiSelect
             label="Команды"
@@ -171,9 +165,9 @@ export function EntriesScreen() {
             clearable
             placeholder="Выберите одну или несколько команд"
             nothingFoundMessage="Нет доступных команд"
-            disabled={closed}
+            disabled={addClosed}
           />
-          <Select
+          {showQuota && <Select
             label="Квота (для всех выбранных)"
             data={[
               { value: 'open', label: 'Open (50)' },
@@ -182,20 +176,20 @@ export function EntriesScreen() {
             ]}
             value={quota}
             onChange={(v) => setQuota((v as TeamQuota) ?? 'open')}
-            disabled={closed}
-          />
+            disabled={addClosed}
+          />}
           <TextInput
             label="Телефон на заявке (опционально, для всех)"
             value={phone}
             onChange={(e) => setPhone(e.currentTarget.value)}
-            disabled={closed}
+            disabled={addClosed}
           />
           {roster?.captain && (
             <TextInput
               label="Капитан (ФИО, опционально, для всех выбранных)"
               value={captainName}
               onChange={(e) => setCaptainName(e.currentTarget.value)}
-              disabled={closed}
+              disabled={addClosed}
             />
           )}
           {roster?.representative && (
@@ -203,12 +197,12 @@ export function EntriesScreen() {
               label="Представитель (ФИО, опционально)"
               value={repName}
               onChange={(e) => setRepName(e.currentTarget.value)}
-              disabled={closed}
+              disabled={addClosed}
             />
           )}
           <Button
             color="signal"
-            disabled={closed || teamIds.length === 0}
+            disabled={addClosed || teamIds.length === 0}
             loading={addMutation.isPending}
             onClick={() => {
               setBatchMessage(null)
@@ -242,9 +236,9 @@ export function EntriesScreen() {
             Зафиксировать все составы
           </Button>
         </Stack>
-      </Panel>
+      </Panel>}
 
-      {individualEnabled && (
+      {canAddSolo && (
         <Panel>
           <Stack gap="md">
             <SectionTitle>Участник без команды</SectionTitle>
@@ -255,25 +249,25 @@ export function EntriesScreen() {
               label="ФИО спортсмена"
               value={soloName}
               onChange={(e) => setSoloName(e.currentTarget.value)}
-              disabled={closed}
+              disabled={addClosed}
               placeholder="Иванов Иван"
             />
             <TextInput
               label="Телефон (опционально)"
               value={soloPhone}
               onChange={(e) => setSoloPhone(e.currentTarget.value)}
-              disabled={closed}
+              disabled={addClosed}
             />
             <Checkbox
               label="Юниор"
               checked={soloJunior}
               onChange={(e) => setSoloJunior(e.currentTarget.checked)}
-              disabled={closed}
+              disabled={addClosed}
             />
             <Button
               color="signal"
               variant="light"
-              disabled={closed || !soloName.trim()}
+              disabled={addClosed || !soloName.trim()}
               loading={soloMutation.isPending}
               onClick={() => {
                 setSoloMessage(null)
@@ -357,7 +351,7 @@ export function EntriesScreen() {
                 )}
                 <Group gap={6} mt={2}>
                   <Text size="xs" c="dimmed" className="pc-tabular">
-                    {e.quota} · {e.status}
+                    {showQuota && `${e.quota} · `}{e.status}
                     {e.roster_locked_at ? ' · зафиксирован' : ''}
                     {isSoloEntry(e) ? ' · только личный' : ''}
                   </Text>

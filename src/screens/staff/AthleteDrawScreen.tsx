@@ -315,7 +315,7 @@ export function AthleteDrawScreen() {
                               ]}
                               value={zone}
                               placeholder={assigning ? 'Сохраняем…' : 'Выбрать'}
-                              disabled={closed || zoneMutation.isPending}
+                              disabled={(closed && tournament.status !== 'draft') || zoneMutation.isPending}
                               rightSection={assigning ? <Loader size={14} /> : undefined}
                               rightSectionPointerEvents={assigning ? 'none' : undefined}
                               onChange={(value) => {
@@ -509,7 +509,7 @@ export function AthleteDrawScreen() {
                             }
                             data={slipOptions}
                             value={member.draw_slip_id ?? null}
-                            disabled={closed || slips.length === 0 || slipMutation.isPending}
+                            disabled={(closed && tournament.status !== 'draft') || slips.length === 0 || slipMutation.isPending}
                             rightSection={assigning ? <Loader size={14} /> : undefined}
                             rightSectionPointerEvents={assigning ? 'none' : undefined}
                             onChange={(value) =>

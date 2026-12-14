@@ -1,13 +1,8 @@
-/**
- * Unified scoring facade.
- * Routes by format.participants.catchUnit until fully merged into one pipeline.
- * Callers should prefer computeTournamentResults over engine-specific imports.
- */
-import { isAthleteCatch, isEntryCatch, scoringCatches, zeroPlacePlusOne } from '../capabilities'
-import { computeIndividualResults, type IndividualResults } from '../individual/scoring'
+import { isAthleteCatch, scoringCatches, usesUniversalScoring, zeroPlacePlusOne } from '../capabilities'
+import { computeEntryResults, computeIndividualResults, type IndividualResults } from '../individual/scoring'
 import { computeStandings, type StandingRow } from '../pikecup/scoring'
 import type { TournamentFormat } from '../types'
-import type { AthleteDraw, CatchRow, MiniTour, TournamentEntry } from '../../types'
+import type { TourProtocolResult, AthleteDraw, CatchRow, MiniTour, TournamentEntry } from '../../types'
 
 export type UnifiedResults = {
   catchUnit: 'entry' | 'athlete'
@@ -23,35 +18,22 @@ export function computeTournamentResults(input: {
   entries: TournamentEntry[]
   catches: CatchRow[]
   miniTours: MiniTour[]
+  protocol?: TourProtocolResult[]
   draws?: AthleteDraw[]
 }): UnifiedResults {
   const { format } = input
   const catches = scoringCatches(format, input.catches)
 
-  if (isAthleteCatch(format)) {
-    const results = computeIndividualResults(
-      format,
-      input.entries,
-      catches,
-      input.miniTours,
-      input.draws ?? [],
-    )
-    return {
-      catchUnit: 'athlete',
-      engine: 'individual',
-      teams: results.teams,
-      athletes: results.athletes,
-      juniors: results.juniors,
-    }
-  }
-
-  if (!isEntryCatch(format)) {
-    // fallback
+  if (isAthleteCatch(format) || usesUniversalScoring(format)) {
+    const results = isAthleteCatch(format)
+      ? computeIndividualResults(format, input.entries, catches, input.miniTours, input.draws ?? [], input.protocol)
+      : computeEntryResults(format, input.entries, catches, input.miniTours, input.protocol)
+    return { ...results, catchUnit: format.participants.catchUnit, engine: 'individual' }
   }
 
   const teams = computeStandings(input.entries, catches, input.miniTours, {
     zeroPlaceIsGroupSizePlusOne: zeroPlacePlusOne(format),
-  })
+  }, input.protocol)
   return {
     catchUnit: 'entry',
     engine: 'pikecup',

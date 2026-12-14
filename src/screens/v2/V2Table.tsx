@@ -1,3 +1,4 @@
+import { BasicProtocol } from '../public/BasicProtocol'
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Anchor, Button, Group, Stack, Text, TextInput } from '@mantine/core'
 import { Link } from 'react-router-dom'
@@ -6,6 +7,7 @@ import {
   getFormat,
   hasIndividualStandings,
   showSpectatorRulesHint,
+  usesUniversalScoring,
 } from '../../features/tournament/formats'
 import { formatPlace } from '../../features/tournament/scoring'
 import { physicalZone } from '../../features/tournament/schedule'
@@ -34,7 +36,7 @@ const modes: { id: BoardMode; label: string }[] = [
 ]
 
 export function V2Table() {
-  const { tournament, entries, catches, miniTours, story, results } = useV2Tournament()
+  const { tournament, entries, catches, miniTours, story, results, protocol } = useV2Tournament()
   const format = getFormat(tournament)
   const mode = useBoardMode()
   const [comic, setComic] = useState(false)
@@ -94,7 +96,9 @@ export function V2Table() {
     return sorted
   }, [story, effectiveMode, cheer, tour, query, sumBoardOpen])
 
-  if (hasIndividualStandings(format) && results.engine === 'individual') {
+  if (protocol.length > 0) return <BasicProtocol tournament={tournament} results={results} protocol={protocol} />
+
+  if ((hasIndividualStandings(format) || usesUniversalScoring(format)) && results.engine === 'individual') {
     return (
       <IndividualResults
         teams={results.teams}

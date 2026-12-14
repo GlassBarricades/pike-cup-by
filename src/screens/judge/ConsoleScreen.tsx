@@ -1,11 +1,13 @@
+import { TourProtocolEditor } from '../staff/TourProtocolEditor'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button, Group, SegmentedControl, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
 import { IconSearch } from '@tabler/icons-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageTournament } from '../../features/auth/permissions'
 import { addCatch, deleteCatch, isZoneWeighingCompleted, setZoneWeighingCompleted } from '../../features/tournament/api'
-import { getFormat, isAthleteCatch, speciesEnabled } from '../../features/tournament/formats'
+import { getFormat, isAthleteCatch, speciesEnabled, usesZones } from '../../features/tournament/formats'
 import { formatTournamentDate, statusLabel } from '../../features/tournament/date'
 import {
     tournamentKeys,
@@ -90,14 +92,15 @@ export function ConsoleScreen() {
     const {
         data: assignments = [],
         isPending: assignmentsPending,
-        isFetched: assignmentsFetched,
     } = useMyZoneAssignments(user?.id)
-    const needsOrgFallback = Boolean(isOrg && assignmentsFetched && assignments.length === 0)
     const { data: allTournaments = [], isPending: tournamentsPending } = useTournaments(
         undefined,
         Boolean(isOrg),
     )
-    const [pickedId, setPickedId] = useState<string | null>(() => readConsoleTournamentId())
+    const [searchParams] = useSearchParams()
+    const [pickedId, setPickedId] = useState<string | null>(
+        () => searchParams.get('tournament') ?? readConsoleTournamentId(),
+    )
 
     const orgOptions = useMemo(
         () => allTournaments.filter((t) => t.status === 'live' || t.status === 'published'),
@@ -116,10 +119,10 @@ export function ConsoleScreen() {
     }, [assignments])
 
     const selectable = useMemo(() => {
-        if (assignments.length > 0) {
+        if (!isOrg) {
             return assignments.map((a) => ({
                 id: a.tournament_id,
-                label: `${formatTournamentDate(a.tournament.event_date)} · ${a.tournament.name} · зона ${a.zone}`,
+                label: `${formatTournamentDate(a.tournament.event_date)} · ${a.tournament.name}${a.zone ? ` · зона ${a.zone}` : ''}`,
                 tournament: a.tournament,
                 zone: a.zone as ZoneCode | null,
             }))
@@ -130,7 +133,7 @@ export function ConsoleScreen() {
             tournament: t,
             zone: null as ZoneCode | null,
         }))
-    }, [assignments, orgOptions])
+    }, [assignments, orgOptions, isOrg])
 
     const activeId =
         (pickedId && selectable.some((s) => s.id === pickedId) ? pickedId : null) ??
@@ -145,7 +148,7 @@ export function ConsoleScreen() {
     }, [active, pickedId])
 
     const loading =
-        authLoading || !user || assignmentsPending || (needsOrgFallback && tournamentsPending)
+        authLoading || !user || (isOrg ? tournamentsPending : assignmentsPending)
 
     if (loading) {
         return (
@@ -159,12 +162,12 @@ export function ConsoleScreen() {
         return (
             <EmptyState
                 title="Пульт судьи"
-                description="Вас ещё не назначили на зону ни в одном текущем турнире. Попросите организатора добавить вас в «Судьи зон»."
+                description="Вас ещё не назначили судить текущий турнир. Попросите организатора добавить вас в разделе «Судьи»."
             />
         )
     }
 
-    if (isOrg && assignments.length === 0 && orgOptions.length === 0) {
+    if (isOrg && orgOptions.length === 0) {
         return (
             <EmptyState
                 title="Пульт судьи"
@@ -197,9 +200,9 @@ export function ConsoleScreen() {
                 />
             )}
             {isAthleteCatch(getFormat(active.tournament)) ? (
-                <IndividualConsole tournament={active.tournament} assignedZone={assignedZone} />
+                <IndividualConsole key={active.id} tournament={active.tournament} assignedZone={assignedZone} />
             ) : (
-                <PikecupConsole tournament={active.tournament} assignedZone={assignedZone} />
+                <PikecupConsole key={active.id} tournament={active.tournament} assignedZone={assignedZone} />
             )}
         </Stack>
     )
@@ -219,6 +222,7 @@ function PikecupConsole({
     const activeTournament = liveTournament ?? tournament
     const closed = useTournamentDayClosed(activeTournament)
     const format = getFormat(activeTournament)
+    const zoned = usesZones(format)
     const now = useNow()
 
     const { data: entries = [] } = useEntries(tournamentId)
@@ -234,15 +238,15 @@ function PikecupConsole({
 
     const myAssignment = useMemo(
         () =>
-            assignedZone
-                ? ({ zone: assignedZone } as { zone: ZoneCode })
-                : (zoneJudges.find((j) => j.user_id === user?.id) ?? null),
-        [assignedZone, zoneJudges, user?.id],
+            zoned && assignedZone
+                ? { zone: assignedZone }
+                : (zoneJudges.find((j) => j.user_id === user?.id && (j.zone !== null) === zoned) ?? null),
+        [assignedZone, zoneJudges, user?.id, zoned],
     )
 
     const [orgZone, setOrgZone] = useState<ZoneCode>('A')
-    const zone: ZoneCode | null = myAssignment?.zone ?? (isOrg ? orgZone : null)
-    const showOrgZonePicker = isOrg && !myAssignment?.zone
+    const zone: ZoneCode | null = zoned ? myAssignment?.zone ?? (isOrg ? orgZone : null) : null
+    const showOrgZonePicker = zoned && isOrg && !myAssignment?.zone
 
     const phase = getCurrentPhase(activeTournament, segments, now)
     const scheduleTour = tourNumberFromPhase(phase)
@@ -286,13 +290,13 @@ function PikecupConsole({
     const zoneEntries = useMemo(() => {
         const needle = search.trim().toLocaleLowerCase('ru')
         return entries
-            .filter((e) => physicalZone(e.start_zone, tourNumber, format) === zone)
+            .filter((e) => zoned ? physicalZone(e.start_zone, tourNumber, format) === zone : e.status === 'registered' || e.status === 'confirmed')
             .filter((e) => {
                 if (!needle) return true
                 return entryTeamName(e).toLocaleLowerCase('ru').includes(needle)
             })
             .sort((a, b) => entryTeamName(a).localeCompare(entryTeamName(b), 'ru'))
-    }, [entries, tourNumber, zone, search, format])
+    }, [entries, tourNumber, zone, search, format, zoned])
 
     const weighedCount = useMemo(
         () => zoneEntries.filter((e) => tourWeight(e.id, tourNumber, catches, miniTours) > 0).length,
@@ -322,11 +326,11 @@ function PikecupConsole({
     const addTeamOptions = useMemo(
         () =>
             entries
-                .filter((e) => physicalZone(e.start_zone, tourNumber, format) === zone)
+                .filter((e) => zoned ? physicalZone(e.start_zone, tourNumber, format) === zone : e.status === 'registered' || e.status === 'confirmed')
                 .slice()
                 .sort((a, b) => entryTeamName(a).localeCompare(entryTeamName(b), 'ru'))
                 .map((e) => ({ value: e.id, label: entryTeamName(e) })),
-        [entries, tourNumber, zone, format],
+        [entries, tourNumber, zone, format, zoned],
     )
 
     const editingEntry = entries.find((e) => e.id === editingEntryId)
@@ -368,7 +372,7 @@ function PikecupConsole({
     const weighLabel = weighTarget.slot ? `${slotTitle(weighTarget.slot)}${weighTarget.note ? ` · ${weighTarget.note}` : ''}` : null
     const editTargetLabel = activeEditMini
         ? editingMiniTourId
-            ? `${activeEditMini.tour_number === 1 ? 'I' : 'II'} тур · МТ ${activeEditMini.mini_number}`
+            ? `Тур ${activeEditMini.tour_number} · МТ ${activeEditMini.mini_number}`
             : weighLabel
         : null
     const editingWeight = editingEntryId && activeEditMiniTourId
@@ -402,12 +406,12 @@ function PikecupConsole({
     }, [queryClient, tournamentId])
 
     const fishingDone = isFishingComplete(activeTournament, segments, now)
-    const weighingDone = isZoneWeighingCompleted(zoneJudges, zone)
+    const weighingDone = isZoneWeighingCompleted(zoneJudges, zone, !zoned)
     const inputLocked = closed || weighingDone
 
     const weighDoneMutation = useMutation({
         mutationFn: (completed: boolean) => {
-            if (!tournamentId || !zone) throw new Error('Нет зоны')
+            if (zoned && !zone) throw new Error('Нет зоны')
             return setZoneWeighingCompleted({ tournamentId, zone, completed })
         },
         onSuccess: async () => {
@@ -425,7 +429,7 @@ function PikecupConsole({
             species?: string | null
         }) => {
             if (closed) throw new Error('Турнир завершён')
-            if (weighingDone) throw new Error('Взвешивание зоны завершено — нажмите «Продолжить взвешивание»')
+            if (weighingDone) throw new Error('Взвешивание завершено — нажмите «Продолжить взвешивание»')
             if (speciesOn && !input.species) throw new Error('Выберите вид рыбы')
             const belowMin = minFishWeightG != null && input.grams < minFishWeightG
             return addCatch({
@@ -493,10 +497,10 @@ function PikecupConsole({
         el.scrollTo({ left: panel === 'results' ? el.clientWidth : 0, behavior: 'auto' })
     }, [swipeLocked, panel])
 
-    if (!isOrg && !assignedZone && zoneJudgesPending) {
+    if (!isOrg && (!assignedZone || !zoned) && zoneJudgesPending) {
         return (
             <Text size="sm" c="dimmed" p="md">
-                Загрузка зоны…
+                Загрузка назначения…
             </Text>
         )
     }
@@ -505,7 +509,7 @@ function PikecupConsole({
         return (
             <EmptyState
                 title="Пульт судьи"
-                description="Вас ещё не назначили на зону этого турнира. Попросите организатора добавить вас в «Судьи зон»."
+                description="Вас ещё не назначили судить этот турнир. Попросите организатора добавить вас в разделе «Судьи»."
             />
         )
     }
@@ -513,6 +517,13 @@ function PikecupConsole({
     return (
         <div className={`pc-judge-console ${swipeLocked ? 'pc-judge-console--locked' : ''}`}>
             <Stack gap="sm" className="pc-judge-console-header">
+        {!isOrg && !weighingDone && (activeTournament.status === 'published' || activeTournament.status === 'live') && (
+          <details>
+            <summary>Внести итоги тура</summary>
+            <TourProtocolEditor tournament={activeTournament} judgeZone={zone} />
+          </details>
+        )}
+
                 {closed && (
                     <Text size="sm" c="dimmed">
                         Турнир завершён. Взвешивание закрыто до перезапуска.
@@ -532,11 +543,11 @@ function PikecupConsole({
                         )}
                     </Stack>
                 )}
-                {fishingDone && !closed && (
+                {fishingDone && !closed && (zoned || zoneJudges.some((judge) => judge.zone === null)) && (
                     <Group justify="space-between" align="center" wrap="wrap" gap="xs">
                         <Text size="sm" c={weighingDone ? 'teal' : 'dimmed'}>
                             {weighingDone
-                                ? `Зона ${zone}: взвешивание отмечено как завершённое`
+                                ? 'Взвешивание отмечено как завершённое'
                                 : 'Ловля окончена — вес пишется в последний мини-тур'}
                         </Text>
                         <Button
@@ -544,10 +555,10 @@ function PikecupConsole({
                             color={weighingDone ? 'gray' : 'signal'}
                             variant={weighingDone ? 'light' : 'filled'}
                             loading={weighDoneMutation.isPending}
-                            disabled={!zone}
+                            disabled={zoned && !zone}
                             onClick={() => {
                                 if (!weighingDone) {
-                                    if (!window.confirm(`Отметить взвешивание зоны ${zone} как завершённое?`)) return
+                                    if (!window.confirm(`Отметить взвешивание ${zoned ? `зоны ${zone}` : 'турнира'} как завершённое?`)) return
                                 }
                                 setEditingEntryId(null)
                                 weighDoneMutation.mutate(!weighingDone)
@@ -584,8 +595,8 @@ function PikecupConsole({
                 )}
                 <Group justify="space-between" align="center" wrap="wrap" gap="xs">
                     <Group gap="xs">
-                        <Badge color={zone === 'A' ? 'zoneA' : 'zoneB'} size="lg" variant="filled">
-                            Зона {zone}
+                        <Badge color={zone === 'A' ? 'zoneA' : zone === 'B' ? 'zoneB' : 'signal'} size="lg" variant="filled">
+                            {zoned ? `Зона ${zone}` : 'Весь турнир'}
                         </Badge>
                         <Badge variant="outline" color="gray" className="pc-tabular">
                             {weighedCount}/{zoneEntries.length}
@@ -595,14 +606,14 @@ function PikecupConsole({
                         <Button size="compact-xs" variant="light" color="signal" loading={refreshing} onClick={() => void refresh()}>
                             Обновить
                         </Button>
-                        <SegmentedControl
+                        <Select
+                            aria-label="Тур"
                             size="xs"
+                            w={100}
                             value={String(tourNumber)}
-                            onChange={(v) => setManualTour(Number(v) as 1 | 2)}
-                            data={[
-                                { value: '1', label: 'I тур' },
-                                { value: '2', label: 'II тур' },
-                            ]}
+                            onChange={(value) => value && setManualTour(Number(value))}
+                            data={format.structure.tours.map(({ number }) => ({ value: String(number), label: `Тур ${number}` }))}
+                            allowDeselect={false}
                         />
                     </Group>
                 </Group>
@@ -629,21 +640,23 @@ function PikecupConsole({
                             : null}
                     </Text>
                 )}
-                <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
-                    <Text size="xs" c={weighLabel ? undefined : 'dimmed'} lineClamp={2}>
-                        {weighLabel ? `Запишется в ${weighLabel}` : 'Сейчас некуда записать улов'}
-                    </Text>
-                    <Button
-                        size="compact-xs"
-                        variant={stepState.back ? 'filled' : 'default'}
-                        color={stepState.back ? 'signal' : undefined}
-                        disabled={!canStepBack}
-                        onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
-                        style={{ flexShrink: 0 }}
-                    >
-                        это ещё прошлый
-                    </Button>
-                </Group>
+                {panel === 'console' && weighMiniId && (
+                  <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+                      <Text size="xs" lineClamp={2}>
+                          {`Запишется в ${weighLabel}`}
+                      </Text>
+                      <Button
+                          size="compact-xs"
+                          variant={stepState.back ? 'filled' : 'default'}
+                          color={stepState.back ? 'signal' : undefined}
+                          disabled={!canStepBack}
+                          onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
+                          style={{ flexShrink: 0 }}
+                      >
+                          Предыдущий мини-тур
+                      </Button>
+                  </Group>
+                )}
 
                 {showOrgZonePicker && (
                     <SegmentedControl
@@ -674,50 +687,65 @@ function PikecupConsole({
             <div ref={scrollerRef} className="pc-judge-swipe" onScroll={onScroll} style={{ overflowX: swipeLocked ? 'hidden' : undefined }}>
                 <section className="pc-judge-panel">
                     <Stack gap="sm" h="100%">
-                        <TextInput
-                            placeholder="Поиск команды"
-                            leftSection={<IconSearch size={18} />}
-                            value={search}
-                            onChange={(e) => setSearch(e.currentTarget.value)}
-                            size="md"
-                        />
-                        <div className="pc-judge-team-grid">
-                            {zoneEntries.length === 0 ? (
-                                <Text c="dimmed" size="sm" ta="center" py="xl">
-                                    Нет команд в зоне {zone} для этого тура
-                                </Text>
-                            ) : (
-                                zoneEntries.map((entry) => {
-                                    const rows = tourCatches(entry.id, tourNumber, catches, miniTours)
-                                    const w = rows.reduce((sum, c) => sum + c.weight_grams, 0)
-                                    return (
-                                        <UnstyledButton
-                                            key={entry.id}
-                                            className={`pc-judge-team-btn ${w > 0 ? 'pc-judge-team-btn--done' : ''}`}
-                                            onClick={() => {
-                                                if (inputLocked) return
-                                                setEditingMiniTourId(null)
-                                                setEditingEntryId(entry.id)
-                                            }}
-                                        >
-                                            <Text fw={800} size="md" lineClamp={2} ta="center">
-                                                {entryTeamName(entry)}
-                                            </Text>
-                                            <Text className="pc-tabular" size="sm" c={w > 0 ? 'signal' : 'dimmed'} mt={4}>
-                                                {w > 0 ? `${w} г${rows.length > 1 ? ` · ${rows.length}` : ''}` : '—'}
-                                            </Text>
-                                        </UnstyledButton>
-                                    )
-                                })
+                        {!weighMiniId ? (
+                          <Stack gap="xs" align="start">
+                            <Text size="sm" c="dimmed">
+                              {inputLocked ? (closed ? 'Турнир завершён. Запись уловов закрыта.' : 'Взвешивание завершено.')
+                                : tourMinis.length ? 'Сейчас нет мини-тура для быстрой записи.'
+                                  : 'В этом туре нет мини-туров. Проверьте расписание.'}
+                            </Text>
+                            {!inputLocked && tourMinis.length > 0 && (
+                              <Button color="signal" onClick={() => goToPanel('results')}>Добавить улов вручную</Button>
                             )}
-                        </div>
+                          </Stack>
+                        ) : (
+                          <>
+                            <TextInput
+                                placeholder="Поиск команды"
+                                leftSection={<IconSearch size={18} />}
+                                value={search}
+                                onChange={(e) => setSearch(e.currentTarget.value)}
+                                size="md"
+                            />
+                            <div className="pc-judge-team-grid">
+                                {zoneEntries.length === 0 ? (
+                                    <Text c="dimmed" size="sm" ta="center" py="xl">
+                                        {zoned ? `Нет команд в зоне ${zone} для этого тура` : 'Нет команд для этого тура'}
+                                    </Text>
+                                ) : (
+                                    zoneEntries.map((entry) => {
+                                        const rows = tourCatches(entry.id, tourNumber, catches, miniTours)
+                                        const w = rows.reduce((sum, c) => sum + c.weight_grams, 0)
+                                        return (
+                                            <UnstyledButton
+                                                key={entry.id}
+                                                className={`pc-judge-team-btn ${w > 0 ? 'pc-judge-team-btn--done' : ''}`}
+                                                onClick={() => {
+                                                    if (inputLocked) return
+                                                    setEditingMiniTourId(null)
+                                                    setEditingEntryId(entry.id)
+                                                }}
+                                            >
+                                                <Text fw={800} size="md" lineClamp={2} ta="center">
+                                                    {entryTeamName(entry)}
+                                                </Text>
+                                                <Text className="pc-tabular" size="sm" c={w > 0 ? 'signal' : 'dimmed'} mt={4}>
+                                                    {w > 0 ? `${w} г${rows.length > 1 ? ` · ${rows.length}` : ''}` : '—'}
+                                                </Text>
+                                            </UnstyledButton>
+                                        )
+                                    })
+                                )}
+                            </div>
+                          </>
+                        )}
                     </Stack>
                 </section>
 
                 <section className="pc-judge-panel">
                     <Stack gap="sm" h="100%">
                         <Text fw={700} size="sm">
-                            Журнал зоны {zone} · {tourNumber === 1 ? 'I' : 'II'} тур
+                            {zoned ? `Журнал зоны ${zone}` : 'Журнал уловов'} · тур {tourNumber}
                         </Text>
 
                         <Panel
@@ -734,14 +762,14 @@ function PikecupConsole({
                                         Добавить улов
                                     </Text>
                                     <Text size="xs" c="dimmed">
-                                        Выберите мини-тур и команду зоны, затем введите вес
+                                        Выберите мини-тур и команду, затем введите вес
                                     </Text>
                                 </div>
                                 {inputLocked ? (
                                     <Text size="sm" c="dimmed">
                                         {closed
                                             ? 'Турнир завершён — запись закрыта.'
-                                            : 'Взвешивание зоны завершено. Нажмите «Продолжить взвешивание» выше, чтобы добавить улов.'}
+                                            : 'Взвешивание завершено. Нажмите «Продолжить взвешивание» выше, чтобы добавить улов.'}
                                     </Text>
                                 ) : (
                                     <>
@@ -759,7 +787,7 @@ function PikecupConsole({
                                         />
                                         <Select
                                             label="Команда"
-                                            placeholder="Команда зоны"
+                                            placeholder="Выберите команду"
                                             data={addTeamOptions}
                                             value={addEntryId}
                                             onChange={setAddEntryId}

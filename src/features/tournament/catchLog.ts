@@ -1,3 +1,4 @@
+import { usesZones } from './formats/capabilities'
 import { physicalZone } from './schedule'
 import { slipSector } from './slips'
 import type { TournamentFormat } from './formats/types'
@@ -46,7 +47,7 @@ export function buildCatchLog(
           tour != null && start
             ? ((format ? physicalZone(start, tour, format) : physicalZone(start, tour)) as ZoneCode | null)
             : null,
-        sector: entry && tour != null && miniNumber != null ? slipSector(entry.draw_slip, tour, miniNumber) : null,
+        sector: (!format || usesZones(format)) && entry && tour != null && miniNumber != null ? slipSector(entry.draw_slip, tour, miniNumber) : null,
       }
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))

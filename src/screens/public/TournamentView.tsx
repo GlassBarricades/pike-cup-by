@@ -8,6 +8,7 @@ import {
   getFormat,
   isEntryCatch,
   usesAthleteDraw,
+  usesZones,
 } from '../../features/tournament/formats'
 import { useAthleteDraws, useRefreshTournament } from '../../features/tournament/hooks'
 import { getCompetitionStage, getCurrentPhase, slotTitle } from '../../features/tournament/schedule'
@@ -153,8 +154,9 @@ export function TournamentView({
     [entries],
   )
 
+  const zoned = usesZones(format)
   const useGeoMap = tournament.map_mode === 'geo' || defaultMapMode(format) === 'geo'
-  const showMapTab = useGeoMap || isEntryCatch(format)
+  const showMapTab = useGeoMap || (zoned && isEntryCatch(format))
 
   const tabs = [
     { value: 'results', label: 'Таблица' },
@@ -243,7 +245,7 @@ export function TournamentView({
     <Stack gap="md" pb="calc(5.5rem + env(safe-area-inset-bottom))">
       {headerMobile}
       {headerDesktop}
-      {isOver ? (
+      {isOver && zoned ? (
         <Button component={Link} to={`/live/t/${tournament.id}/review`} size="sm" variant="light" color="signal" w="fit-content">
           Разбор
         </Button>
@@ -296,10 +298,10 @@ export function TournamentView({
                             .filter((m) => m.role === 'athlete')
                             .map((m) => m.full_name_snapshot)
                             .join(', ') || 'Состав не указан'}
-                          {e.draw_slip ? ` · бумажка № ${e.draw_slip.code}` : ''}
+                          {zoned && e.draw_slip ? ` · бумажка № ${e.draw_slip.code}` : ''}
                         </Text>
                       </div>
-                      {isEntryCatch(format) && (
+                      {zoned && isEntryCatch(format) && (
                         <Button
                           component={Link}
                           to={`/tournament/${tournament.id}/team/${e.id}`}

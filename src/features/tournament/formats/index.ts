@@ -125,3 +125,4 @@ export function safeParseFormat(raw: unknown) {
 }
 
 export { catchUnit, legacyEngine, zoneCodes }
+export { usesUniversalScoring, usesZones } from './capabilities'
