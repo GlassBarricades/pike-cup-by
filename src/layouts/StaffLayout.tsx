@@ -24,6 +24,7 @@ import {
   IconUsersGroup,
 } from '@tabler/icons-react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
+import { JudgeShortcut } from './JudgeShortcut'
 import { useAuth } from '../features/auth/AuthProvider'
 import { canManageRoles, canManageTournament, roleLabel } from '../features/auth/permissions'
 import { formatTournamentDate, statusLabel } from '../features/tournament/date'
@@ -71,6 +72,7 @@ function StaffChrome() {
   const { pathname } = useLocation()
   const isOrg = canManageTournament(role)
   const showAdmin = canManageRoles(role)
+  const showJudgeShortcut = role === 'judge' && !navActive(pathname, '/staff/console') && !(isMobile && opened)
   const title = isOrg ? 'Пульт штаба' : 'Судейская'
 
   const visibleNav = staffNav.filter((item) => !item.orgOnly || isOrg)
@@ -85,7 +87,7 @@ function StaffChrome() {
       }}
       padding="md"
       styles={{
-        main: { minHeight: '100dvh', background: 'var(--pc-bg)' },
+        main: { minHeight: '100dvh', background: 'var(--pc-bg)', paddingBottom: showJudgeShortcut ? 64 : undefined },
         header: {
           background: 'var(--pc-bg)',
           borderBottom: '1px solid var(--pc-line)',
@@ -222,6 +224,8 @@ function StaffChrome() {
           }}
         />
       )}
+
+      {showJudgeShortcut && <JudgeShortcut />}
 
       <AppShell.Main>
         <Box maw={{ base: '100%', sm: 720, xl: 1200 }} mx="auto" w="100%">

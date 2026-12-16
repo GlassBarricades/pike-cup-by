@@ -9,7 +9,7 @@ export function SideRail() {
     const { pathname } = useLocation()
     const navigate = useNavigate()
     const { role, user, signOut } = useAuth()
-    const items = getNavItems(role, Boolean(user))
+    const items = getNavItems(role, Boolean(user)).filter(item => item.to !== '/staff/console')
 
     return (
         <Stack gap={4} p="sm" component="nav" aria-label="Основная навигация" h="100%" justify="space-between">

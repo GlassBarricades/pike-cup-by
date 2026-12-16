@@ -8,11 +8,8 @@ describe('public navigation', () => {
         expect(getNavItems('judge')[0].to).toBe('/staff/console')
     })
 
-    it('keeps three mobile tabs for each public role and a single shortcut for judges', () => {
-        for (const role of [null, 'participant', 'organizer', 'admin'] as const) {
-            expect(getMobileNavItems(role).map(item => item.to)).toEqual(['/', '/tournament', '/people'])
-        }
-        expect(getMobileNavItems('judge').map(item => item.to)).toEqual(['/', '/tournament', '/staff/console', '/people'])
+    it('uses the same three destinations in mobile tabs for everyone', () => {
+        expect(getMobileNavItems().map(item => item.to)).toEqual(['/', '/tournament', '/people'])
     })
 
     it('marks exactly one destination for event, directory and legacy links', () => {

@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks'
 import { Outlet } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
 import { BottomTabBar } from './BottomTabBar'
+import { JudgeShortcut } from './JudgeShortcut'
 import { SideRail } from './SideRail'
 import { TopBar } from './TopBar'
 
@@ -26,8 +27,8 @@ export function PublicLayout() {
           minHeight: '100dvh',
           background: 'var(--pc-bg)',
           paddingBottom: isDesktop
-            ? undefined
-            : `calc(var(--app-shell-footer-offset, 0px) + env(safe-area-inset-bottom) + ${role === 'judge' ? 13 : 0}px)`,
+            ? role === 'judge' ? 64 : undefined
+            : `calc(var(--app-shell-footer-offset, 0px) + env(safe-area-inset-bottom) + ${role === 'judge' ? 64 : 0}px)`,
         },
         header: {
           background: 'var(--pc-bg)',
@@ -56,6 +57,8 @@ export function PublicLayout() {
       <AppShell.Main>
         <Outlet />
       </AppShell.Main>
+
+      {role === 'judge' && <JudgeShortcut aboveTabs={!isDesktop} />}
 
       <AppShell.Footer hiddenFrom="md">
         <BottomTabBar />

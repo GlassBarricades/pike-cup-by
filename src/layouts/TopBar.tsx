@@ -1,5 +1,5 @@
 import { ActionIcon, Avatar, Button, Group, Menu, Text } from '@mantine/core'
-import { IconChevronDown, IconClipboardList, IconDeviceGamepad2, IconSettings, IconUserCircle } from '@tabler/icons-react'
+import { IconChevronDown, IconClipboardList, IconSettings, IconUserCircle } from '@tabler/icons-react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
 import { canManageRoles, isStaff } from '../features/auth/permissions'
@@ -33,19 +33,6 @@ export function TopBar() {
             </Group>
 
             <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-                {!loading && showJudge && (
-                    <Button
-                        component={Link}
-                        to="/staff/console"
-                        variant="filled"
-                        color="signal"
-                        size="compact-sm"
-                        leftSection={<IconDeviceGamepad2 size={16} />}
-                        visibleFrom="md"
-                    >
-                        Пульт
-                    </Button>
-                )}
                 {!loading && showStaff && (
                     <Button
                         component={Link}
