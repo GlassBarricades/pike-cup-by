@@ -1,25 +1,39 @@
-import { Navigate, useParams } from 'react-router-dom'
-import { useActiveTournament } from '../../features/tournament/hooks'
+import { Anchor, Button, Stack, Text } from '@mantine/core'
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { useDiscovery } from './useDiscovery'
+import { useV2Tournament } from '../v2/context'
+import { getDiscoveryStage } from './discovery'
+import { defaultSpectatorTab, legacySpectatorTarget } from './spectatorRoutes'
 
-export function RedirectToCurrent({ suffix = '' }: { suffix?: string }) {
-  const { data, isLoading } = useActiveTournament()
-  if (isLoading) return null
-  if (!data) return <Navigate to="/tournament" replace />
-  return <Navigate to={`/tournament/${data.id}${suffix}`} replace />
+type LegacySection = Parameters<typeof legacySpectatorTarget>[0]['section']
+
+export function RedirectLegacyTournament({ section }: { section?: LegacySection }) {
+  const { tournamentId, entryId } = useParams()
+  const { search, hash } = useLocation()
+  return <Navigate to={legacySpectatorTarget({ tournamentId, entryId, section, search, hash })} replace />
 }
 
-export function RedirectResultsToCurrent() {
-  return <RedirectToCurrent suffix="?tab=results" />
+export function RedirectToCurrent({ section }: { section: LegacySection }) {
+  const query = useDiscovery()
+  const { search, hash } = useLocation()
+  if (query.loading || query.resolving) return <div className="pc-page"><Text role="status">Загружаем турнир…</Text></div>
+  if (query.error && !query.rows.length) return (
+    <Stack className="pc-page" align="flex-start">
+      <Text role="alert">Не удалось загрузить турнир.</Text>
+      <Button onClick={query.retry}>Повторить</Button>
+      <Anchor component={Link} to="/tournament">Все турниры</Anchor>
+    </Stack>
+  )
+  const choice = query.rows.find((row) => row.group === 'live') ??
+    (section === 'results' ? query.rows.find((row) => row.group === 'results') : null) ??
+    query.rows[0]
+  const tournamentId = choice?.tournament.id
+  return <Navigate to={legacySpectatorTarget({ tournamentId, section, search, hash })} replace />
 }
 
-export function RedirectLegacyResults() {
-  const { tournamentId } = useParams()
-  if (!tournamentId) return <Navigate to="/tournament" replace />
-  return <Navigate to={`/tournament/${tournamentId}?tab=results`} replace />
-}
-
-export function RedirectToTab({ tab }: { tab: string }) {
-  const { tournamentId } = useParams()
-  if (!tournamentId) return <Navigate to="/tournament" replace />
-  return <Navigate to={`/tournament/${tournamentId}?tab=${tab}`} replace />
+export function SpectatorTournamentIndex() {
+  const { tournament, segments } = useV2Tournament()
+  const { search, hash } = useLocation()
+  const stage = getDiscoveryStage(tournament, segments, new Date())
+  return <Navigate to={`${defaultSpectatorTab(stage)}${search}${hash}`} replace />
 }

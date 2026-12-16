@@ -67,7 +67,7 @@ import { ISLAND_PATH, LAKE_FRAME, LAKE_LABELS, WATER_PATH, outward, sectorPoints
 import { pairKey, rivalsForNames, sectorHistory, type SeasonBundle } from '../../features/tournament/spectator'
 import { useNow } from '../../features/tournament/useNow'
 import { EmptyState, Panel } from '../../ui'
-import { useV2Tournament } from './context'
+import { useV2Story } from './useV2Race'
 
 type Tab = 'day' | 'shores' | 'sectors' | 'teams' | 'season'
 type Zone = 'A' | 'B'
@@ -111,7 +111,7 @@ function readSlot(state: unknown): string | null {
 }
 
 export function V2Review() {
-  const { tournament, segments, story } = useV2Tournament()
+  const { tournament, segments, story } = useV2Story()
   const now = useNow(5_000)
   const cheer = useCheer(tournament.id)
   const [tab, setTab] = useState<Tab>('day')
@@ -215,7 +215,7 @@ function DayPane({
   onSlot: (slot: string) => void
   onOnlyMine: () => void
 }) {
-  const { story } = useV2Tournament()
+  const { story } = useV2Story()
   if (!weighed) return <EmptyState title="Весов ещё нет" description="Разбор появится после первых взвешиваний." />
   const lines = placeSumSeries(story, ids)
   const windows = windowPlaceSeries(story, ids)
@@ -464,7 +464,7 @@ function DayPane({
 }
 
 function ShoresPane({ weighed, onTeam }: { weighed: boolean; onTeam: (id: string) => void }) {
-  const { story } = useV2Tournament()
+  const { story } = useV2Story()
   if (!weighed) return <EmptyState title="Весов ещё нет" />
   const bars = shoreBars(story)
   const places = shorePlaces(story)
@@ -596,7 +596,7 @@ function SectorsPane({
   onSlot: (slot: string) => void
   onTeam: (id: string) => void
 }) {
-  const { tournament, story, entries, catches, miniTours } = useV2Tournament()
+  const { tournament, story, entries, catches, miniTours } = useV2Story()
   const [shorePick, setShorePick] = useState<{ zone: Zone; sector: number } | null>(null)
   if (!weighed) return <EmptyState title="Весов ещё нет" />
   const format = getFormat(tournament)
@@ -715,7 +715,7 @@ function SectorsPane({
 }
 
 function TeamsPane({ weighed, entryId, onTeam }: { weighed: boolean; entryId: string | null; onTeam: (id: string) => void }) {
-  const { story } = useV2Tournament()
+  const { story } = useV2Story()
   if (!weighed) return <EmptyState title="Весов ещё нет" />
   const cloud = weightPlacePoints(story)
   const compare = placeCompare(story)
@@ -796,7 +796,7 @@ function TeamsPane({ weighed, entryId, onTeam }: { weighed: boolean; entryId: st
 }
 
 function SeasonPane({ loading, bundles }: { loading: boolean; bundles: SeasonBundle[] }) {
-  const { story, tournament } = useV2Tournament()
+  const { story, tournament } = useV2Story()
   const focus = useMemo(() => {
     const seen = new Set<string>()
     const pairs: { key: string; label: string }[] = []

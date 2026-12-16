@@ -22,7 +22,7 @@ import { tournamentKeys, useAthletesCatalog } from '../../features/tournament/ho
 
 export function AthletesListPanel({ compact }: { compact?: boolean }) {
   const { athleteId } = useParams()
-  const { data: athletes = [], isLoading } = useAthletesCatalog()
+  const { data: athletes = [], isLoading, isError, refetch } = useAthletesCatalog()
   const { role } = useAuth()
   const canEdit = canManageTournament(role)
   const [q, setQ] = useState('')
@@ -36,10 +36,10 @@ export function AthletesListPanel({ compact }: { compact?: boolean }) {
     return athletes.filter(
       (a) =>
         a.full_name.toLowerCase().includes(needle) ||
-        (a.phone ?? '').includes(needle) ||
+        (canEdit && (a.phone ?? '').includes(needle)) ||
         (a.current_team_name ?? '').toLowerCase().includes(needle),
     )
-  }, [athletes, q])
+  }, [athletes, canEdit, q])
 
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
@@ -81,13 +81,21 @@ export function AthletesListPanel({ compact }: { compact?: boolean }) {
       </Group>
 
       <TextInput
-        placeholder="Поиск по имени, телефону, команде"
+        aria-label="Поиск рыбаков"
+        placeholder={canEdit ? 'Поиск по имени, телефону, команде' : 'Имя, фамилия или команда'}
         leftSection={<IconSearch size={16} />}
         value={q}
         onChange={(e) => setQ(e.currentTarget.value)}
       />
 
       {isLoading && <Text c="dimmed">Загрузка…</Text>}
+
+      {isError && (
+        <Group gap="xs">
+          <Text size="sm">Не удалось загрузить рыбаков.</Text>
+          <Button size="sm" variant="light" onClick={() => void refetch()}>Повторить</Button>
+        </Group>
+      )}
 
       <Panel p={0} style={{ overflow: compact ? 'auto' : undefined, maxHeight: compact ? 280 : undefined }}>
         {filtered.map((a, i) => {
@@ -128,16 +136,11 @@ export function AthletesListPanel({ compact }: { compact?: boolean }) {
                     {a.current_team_name ?? 'Без команды'}
                   </Text>
                 </div>
-                {!a.current_team_name && (
-                  <Badge size="xs" color="gray" variant="light">
-                    free
-                  </Badge>
-                )}
               </Group>
             </UnstyledButton>
           )
         })}
-        {!isLoading && filtered.length === 0 && (
+        {!isLoading && !isError && filtered.length === 0 && (
           <Text c="dimmed" size="sm" p="sm">
             Никого не найдено
           </Text>

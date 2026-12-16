@@ -16,7 +16,7 @@ import type { LeagueKind } from '../../features/tournament/types'
 import { EmptyState, PageHeader, Panel, SectionTitle, SurfaceCard } from '../../ui'
 
 export function LeaguesHubScreen() {
-  const { data: leagues = [], isLoading } = useLeagues()
+  const { data: leagues = [], isLoading, isError, refetch } = useLeagues()
   const { role } = useAuth()
   const canManage = canManageTournament(role)
 
@@ -42,12 +42,14 @@ export function LeaguesHubScreen() {
   return (
     <div className="pc-page">
       <Stack gap="lg">
-        <PageHeader title="Лиги" />
-        <Text size="sm" c="dimmed">
-          Национальные и областные серии. Фестивали без лиги — в отдельном разделе.
-        </Text>
+        <Button component={Link} to="/tournament" variant="subtle" color="gray" style={{ alignSelf: 'flex-start' }}>← Все турниры</Button>
+        <PageHeader title="Лиги" order={1} />
+        {isError && (
+          <EmptyState title="Не удалось загрузить лиги" description="Проверьте соединение и попробуйте ещё раз."
+            action={<Button variant="light" onClick={() => void refetch()}>Повторить</Button>} />
+        )}
 
-        {sorted.length === 0 ? (
+        {!isError && sorted.length === 0 ? (
           <EmptyState title="Лиг пока нет" description="Организатор может создать первую лигу." />
         ) : (
           <Stack gap="xs">
@@ -64,7 +66,7 @@ export function LeaguesHubScreen() {
           </Stack>
         )}
 
-        <Button component={Link} to="/festivals" variant="outline" color="gray">
+        <Button component={Link} to="/tournament?series=festivals" variant="outline" color="gray">
           Фестивали
         </Button>
 

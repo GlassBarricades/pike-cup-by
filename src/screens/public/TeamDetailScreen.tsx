@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Anchor,
   Button,
@@ -31,31 +31,27 @@ import { entryTeamName } from '../../features/tournament/types'
 
 export function TeamDetailScreen() {
   const { teamId } = useParams()
-  const { data: team, isLoading } = useTeam(teamId)
-  const { data: members = [] } = useTeamMembers(teamId)
+  const source = useTeam(teamId)
+  const { data: team, isLoading } = source
+  const membersQuery = useTeamMembers(teamId)
+  const { data: members = [] } = membersQuery
   const { data: history = [] } = useTeamHistory(teamId)
   const { data: nameHistory = [] } = useTeamNameHistory(teamId)
-  const { data: results = [], isLoading: resultsLoading } = useTeamCompetitionResults(teamId)
+  const events = useTeamCompetitionResults(teamId)
+  const { data: results = [], isLoading: resultsLoading } = events
   const { data: athletes = [] } = useAthletesCatalog()
   const { role } = useAuth()
   const canEdit = canManageTournament(role)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
-  const [editingMeta, setEditingMeta] = useState(false)
-  const [editingRoster, setEditingRoster] = useState(false)
+  const [metaId, setMetaId] = useState<string | null>(null)
+  const [rosterId, setRosterId] = useState<string | null>(null)
+  const editingMeta = canEdit && metaId === teamId
+  const editingRoster = canEdit && rosterId === teamId
   const [name, setName] = useState('')
   const [slot1, setSlot1] = useState<string | null>(null)
   const [slot2, setSlot2] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (team) setName(team.name)
-  }, [team])
-
-  useEffect(() => {
-    setSlot1(members[0]?.athlete_id ?? null)
-    setSlot2(members[1]?.athlete_id ?? null)
-  }, [members])
 
   const athleteOptions = useMemo(
     () =>
@@ -72,7 +68,7 @@ export function TeamDetailScreen() {
   const renameMutation = useMutation({
     mutationFn: () => renameTeam(teamId!, name),
     onSuccess: async () => {
-      setEditingMeta(false)
+      setMetaId(null)
       await queryClient.invalidateQueries({ queryKey: ['team', teamId] })
       await queryClient.invalidateQueries({ queryKey: ['team', teamId, 'name-history'] })
       await queryClient.invalidateQueries({ queryKey: tournamentKeys.teams })
@@ -82,7 +78,7 @@ export function TeamDetailScreen() {
   const rosterMutation = useMutation({
     mutationFn: () => setTeamMembers(teamId!, [slot1!, slot2!]),
     onSuccess: async () => {
-      setEditingRoster(false)
+      setRosterId(null)
       await queryClient.invalidateQueries({ queryKey: ['team', teamId, 'members'] })
       await queryClient.invalidateQueries({ queryKey: ['team', teamId, 'memberships'] })
       await queryClient.invalidateQueries({ queryKey: tournamentKeys.athletes })
@@ -95,16 +91,19 @@ export function TeamDetailScreen() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: tournamentKeys.teams })
       await queryClient.invalidateQueries({ queryKey: tournamentKeys.athletes })
-      navigate('/teams')
+      navigate('/people?tab=teams')
     },
   })
 
   if (isLoading) return <Text c="dimmed">Загрузка…</Text>
+  if (source.isError && !team) {
+    return <Button variant="light" onClick={() => void source.refetch()}>Не удалось загрузить команду. Повторить</Button>
+  }
   if (!team) {
     return (
       <Stack gap="sm">
         <Text>Команда не найдена</Text>
-        <Anchor component={Link} to="/teams" c="depth">
+        <Anchor component={Link} to="/people?tab=teams" c="depth">
           К списку
         </Anchor>
       </Stack>
@@ -113,7 +112,7 @@ export function TeamDetailScreen() {
 
   return (
     <Stack gap="lg">
-      <Anchor component={Link} to="/teams" size="sm" c="dimmed" hiddenFrom="md">
+      <Anchor component={Link} to="/people?tab=teams" size="sm" c="dimmed" hiddenFrom="md">
         ← Все команды
       </Anchor>
 
@@ -121,7 +120,10 @@ export function TeamDetailScreen() {
         <Title order={2}>{team.name}</Title>
         {canEdit && !editingMeta && (
           <Group gap="xs">
-            <Button variant="outline" color="signal" onClick={() => setEditingMeta(true)}>
+            <Button variant="outline" color="signal" onClick={() => {
+              setName(team.name)
+              setMetaId(team.id)
+            }}>
               Переименовать
             </Button>
             <Button
@@ -166,7 +168,7 @@ export function TeamDetailScreen() {
             >
               Сохранить
             </Button>
-            <Button variant="subtle" onClick={() => setEditingMeta(false)}>
+            <Button variant="subtle" onClick={() => setMetaId(null)}>
               Отмена
             </Button>
           </Group>
@@ -181,7 +183,12 @@ export function TeamDetailScreen() {
                 size="compact-sm"
                 variant="outline"
                 color="signal"
-                onClick={() => setEditingRoster((v) => !v)}
+                disabled={!membersQuery.isSuccess}
+                onClick={() => {
+                  setSlot1(members[0]?.athlete_id ?? null)
+                  setSlot2(members[1]?.athlete_id ?? null)
+                  setRosterId(editingRoster ? null : team.id)
+                }}
               >
                 {editingRoster ? 'Отмена' : 'Изменить состав'}
               </Button>
@@ -191,9 +198,11 @@ export function TeamDetailScreen() {
           Текущий состав
         </SectionTitle>
 
-        {!editingRoster && members.length === 0 && (
+        {membersQuery.isLoading && <Text size="sm" c="dimmed">Загружаем состав…</Text>}
+        {membersQuery.isError && <Button variant="light" onClick={() => void membersQuery.refetch()}>Загрузить состав ещё раз</Button>}
+        {!editingRoster && membersQuery.isSuccess && members.length === 0 && (
           <Text c="dimmed" size="sm">
-            Состав не назначен. Организатор может выбрать двух рыбаков.
+            Состав пока не указан.
           </Text>
         )}
         {!editingRoster &&
@@ -241,60 +250,14 @@ export function TeamDetailScreen() {
       </Stack>
 
       <Stack gap="xs">
-        <SectionTitle>История названий</SectionTitle>
-        {nameHistory.length === 0 && (
-          <Text c="dimmed" size="sm">
-            Пока пусто
-          </Text>
-        )}
-        {nameHistory.map((row) => (
-          <Group
-            key={row.id}
-            justify="space-between"
-            wrap="nowrap"
-            py={6}
-            style={{ borderBottom: '1px solid var(--pc-hairline)' }}
-          >
-            <Text size="sm" fw={row.ended_at ? 400 : 700}>
-              {row.name}
-            </Text>
-            <Text size="xs" c="dimmed">
-              {formatShort(row.started_at)}
-              {row.ended_at ? ` — ${formatShort(row.ended_at)}` : ' — сейчас'}
-            </Text>
-          </Group>
-        ))}
-      </Stack>
-
-      <Stack gap="xs">
-        <SectionTitle>История составов</SectionTitle>
-        {history.length === 0 && <Text c="dimmed" size="sm">Пока пусто</Text>}
-        {history.map((m) => (
-          <Group
-            key={m.id}
-            justify="space-between"
-            py={6}
-            style={{ borderBottom: '1px solid var(--pc-hairline)' }}
-          >
-            <Anchor component={Link} to={`/athletes/${m.athlete_id}`} size="sm" c="depth">
-              {m.athlete?.full_name}
-            </Anchor>
-            <Text size="xs" c="dimmed">
-              {formatShort(m.started_at)}
-              {m.ended_at ? ` — ${formatShort(m.ended_at)}` : ' — сейчас'}
-            </Text>
-          </Group>
-        ))}
-      </Stack>
-
-      <Stack gap="xs">
         <SectionTitle>Результаты соревнований</SectionTitle>
         {resultsLoading && (
           <Text c="dimmed" size="sm">
             Загрузка…
           </Text>
         )}
-        {!resultsLoading && results.length === 0 && (
+        {events.isError && <Button variant="light" onClick={() => void events.refetch()}>Загрузить результаты ещё раз</Button>}
+        {events.isSuccess && results.length === 0 && (
           <Text c="dimmed" size="sm">
             Команда ещё не участвовала в турнирах
           </Text>
@@ -305,7 +268,7 @@ export function TeamDetailScreen() {
               <div>
                 <Anchor
                   component={Link}
-                  to={`/tournament/${tournament.id}/results`}
+                  to={`/live/t/${tournament.id}/team/${entry.id}`}
                   fw={700}
                   c="depth"
                 >
@@ -317,7 +280,7 @@ export function TeamDetailScreen() {
               </div>
               {standing ? (
                 <Text size="sm" fw={800} className="pc-tabular">
-                  Итог: {standing.finalPlace}
+                  Место: {standing.finalPlace}
                 </Text>
               ) : (
                 <Text size="sm" c="dimmed">
@@ -333,7 +296,10 @@ export function TeamDetailScreen() {
                 .map((r) => r.full_name_snapshot)
                 .join(' · ') || '—'}
             </Text>
-            {standing && (
+            {standing && !canEdit && (
+              <Text size="sm" mt={4} className="pc-tabular">Вес: {standing.totalWeight.toLocaleString('ru-RU')} г</Text>
+            )}
+            {standing && canEdit && (
               <Text size="sm" mt={4} className="pc-tabular">
                 {standing.zoneAWeight != null && standing.zoneBWeight != null ? (
                   <>
@@ -344,7 +310,7 @@ export function TeamDetailScreen() {
                 Σ мест {formatPlace(standing.placeSum)} · вес {standing.totalWeight}
               </Text>
             )}
-            {entry.draw_slip && (
+            {canEdit && entry.draw_slip && (
               <Stack gap={4} mt="xs">
                 <Text size="sm" fw={700}>
                   Бумажка {formatSlipCode(entry.draw_slip.code)} · старт зона {entry.draw_slip.start_zone}
@@ -355,6 +321,57 @@ export function TeamDetailScreen() {
           </Panel>
         ))}
       </Stack>
+      {(canEdit || history.length > 0 || nameHistory.length > 0) && (
+        <details open={canEdit}>
+          <summary style={{ cursor: 'pointer', paddingBlock: 10 }}>История команды</summary>
+          <Stack gap="xs">
+            <SectionTitle>История названий</SectionTitle>
+            {nameHistory.length === 0 && (
+              <Text c="dimmed" size="sm">
+                Пока пусто
+              </Text>
+            )}
+            {nameHistory.map((row) => (
+              <Group
+                key={row.id}
+                justify="space-between"
+                wrap="nowrap"
+                py={6}
+                style={{ borderBottom: '1px solid var(--pc-hairline)' }}
+              >
+                <Text size="sm" fw={row.ended_at ? 400 : 700}>
+                  {row.name}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {formatShort(row.started_at)}
+                  {row.ended_at ? ` — ${formatShort(row.ended_at)}` : ' — сейчас'}
+                </Text>
+              </Group>
+            ))}
+          </Stack>
+
+          <Stack gap="xs">
+            <SectionTitle>История составов</SectionTitle>
+            {history.length === 0 && <Text c="dimmed" size="sm">Пока пусто</Text>}
+            {history.map((m) => (
+              <Group
+                key={m.id}
+                justify="space-between"
+                py={6}
+                style={{ borderBottom: '1px solid var(--pc-hairline)' }}
+              >
+                <Anchor component={Link} to={`/athletes/${m.athlete_id}`} size="sm" c="depth">
+                  {m.athlete?.full_name}
+                </Anchor>
+                <Text size="xs" c="dimmed">
+                  {formatShort(m.started_at)}
+                  {m.ended_at ? ` — ${formatShort(m.ended_at)}` : ' — сейчас'}
+                </Text>
+              </Group>
+            ))}
+          </Stack>
+        </details>
+      )}
     </Stack>
   )
 }

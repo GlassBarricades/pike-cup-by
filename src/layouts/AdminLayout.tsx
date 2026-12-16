@@ -100,8 +100,8 @@ export function AdminLayout() {
         </Group>
       </AppShell.Header>
 
-      <AppShell.Navbar p="md">
-        <Stack gap="xs" h="100%" justify="space-between">
+      <AppShell.Navbar p="md" style={{ overflowY: 'auto' }}>
+        <Stack gap="xs" mih="100%" justify="space-between">
           <Stack gap="xs">
             {adminNav.map((item) => {
               const active = navActive(pathname, item)

@@ -1,12 +1,15 @@
 import { AppShell, useMantineTheme } from '@mantine/core'
 import { useMediaQuery } from '@mantine/hooks'
 import { Outlet } from 'react-router-dom'
+import { useAuth } from '../features/auth/AuthProvider'
 import { BottomTabBar } from './BottomTabBar'
+import { JudgeShortcut } from './JudgeShortcut'
 import { SideRail } from './SideRail'
 import { TopBar } from './TopBar'
 
 export function PublicLayout() {
   const theme = useMantineTheme()
+  const { role } = useAuth()
   const isDesktop = useMediaQuery(`(min-width: ${theme.breakpoints.md})`)
 
   return (
@@ -24,8 +27,8 @@ export function PublicLayout() {
           minHeight: '100dvh',
           background: 'var(--pc-bg)',
           paddingBottom: isDesktop
-            ? undefined
-            : 'calc(var(--app-shell-footer-offset, 0px) + env(safe-area-inset-bottom))',
+            ? role === 'judge' ? 76 : undefined
+            : `calc(var(--app-shell-footer-offset, 0px) + env(safe-area-inset-bottom) + ${role === 'judge' ? 76 : 0}px)`,
         },
         header: {
           background: 'var(--pc-bg)',
@@ -36,6 +39,7 @@ export function PublicLayout() {
           borderRight: '1px solid var(--pc-line)',
         },
         footer: {
+          height: 'calc(var(--app-shell-footer-height, 64px) + env(safe-area-inset-bottom))',
           background: 'transparent',
           borderTop: 'none',
           padding: 0,
@@ -53,6 +57,8 @@ export function PublicLayout() {
       <AppShell.Main>
         <Outlet />
       </AppShell.Main>
+
+      {role === 'judge' && <JudgeShortcut aboveTabs={!isDesktop} />}
 
       <AppShell.Footer hiddenFrom="md">
         <BottomTabBar />

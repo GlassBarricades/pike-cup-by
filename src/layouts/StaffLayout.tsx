@@ -14,7 +14,7 @@ import {
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import {
   IconClipboardList,
-  IconDeviceGamepad2,
+  IconScaleOutline,
   IconFishHook,
   IconHome,
   IconListDetails,
@@ -24,6 +24,7 @@ import {
   IconUsersGroup,
 } from '@tabler/icons-react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
+import { JudgeShortcut } from './JudgeShortcut'
 import { useAuth } from '../features/auth/AuthProvider'
 import { canManageRoles, canManageTournament, roleLabel } from '../features/auth/permissions'
 import { formatTournamentDate, statusLabel } from '../features/tournament/date'
@@ -46,7 +47,7 @@ const staffNav: NavItem[] = [
   { to: '/staff/presets', label: 'Пресеты форматов', icon: IconListDetails, orgOnly: true },
   { to: '/staff/draw', label: 'Жеребьёвка', icon: IconUsers, orgOnly: true },
   { to: '/staff/catches', label: 'Журнал', icon: IconFishHook, orgOnly: true },
-  { to: '/staff/console', label: 'Пульт судьи', icon: IconDeviceGamepad2 },
+  { to: '/staff/console', label: 'Пульт судьи', icon: IconScaleOutline },
 ]
 
 function navActive(pathname: string, to: string) {
@@ -71,6 +72,7 @@ function StaffChrome() {
   const { pathname } = useLocation()
   const isOrg = canManageTournament(role)
   const showAdmin = canManageRoles(role)
+  const showJudgeShortcut = role === 'judge' && !navActive(pathname, '/staff/console') && !(isMobile && opened)
   const title = isOrg ? 'Пульт штаба' : 'Судейская'
 
   const visibleNav = staffNav.filter((item) => !item.orgOnly || isOrg)
@@ -85,7 +87,7 @@ function StaffChrome() {
       }}
       padding="md"
       styles={{
-        main: { minHeight: '100dvh', background: 'var(--pc-bg)' },
+        main: { minHeight: '100dvh', background: 'var(--pc-bg)', paddingBottom: showJudgeShortcut ? 76 : undefined },
         header: {
           background: 'var(--pc-bg)',
           borderBottom: '1px solid var(--pc-line)',
@@ -127,8 +129,8 @@ function StaffChrome() {
         </Group>
       </AppShell.Header>
 
-      <AppShell.Navbar p="md">
-        <Stack gap="md" h="100%">
+      <AppShell.Navbar p="md" style={{ overflowY: 'auto' }}>
+        <Stack gap="md" mih="100%">
           <div>
             <Text size="xs" c="dimmed" mb={4}>
               {role ? roleLabel[role] : '—'}
@@ -222,6 +224,8 @@ function StaffChrome() {
           }}
         />
       )}
+
+      {showJudgeShortcut && <JudgeShortcut />}
 
       <AppShell.Main>
         <Box maw={{ base: '100%', sm: 720, xl: 1200 }} mx="auto" w="100%">

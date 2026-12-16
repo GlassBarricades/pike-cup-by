@@ -1,131 +1,94 @@
-import { useMemo, useState } from 'react'
-import { SegmentedControl, Select, Stack, Text } from '@mantine/core'
-import { useSearchParams } from 'react-router-dom'
+import { Group, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core'
+import { Link, useSearchParams } from 'react-router-dom'
 import { getFormat, hasIndividualStandings, hasTeamStandings } from '../../features/tournament/formats'
 import { slotTitle } from '../../features/tournament/schedule'
-import { gramsLabel, type MatrixRow } from '../../features/tournament/spectator'
+import { gramsLabel } from '../../features/tournament/spectator'
 import { useV2Tournament } from './context'
-
-type Scope = 'personal' | 'team'
+import { useV2Race } from './useV2Race'
 
 export function V2Compare() {
-  const { tournament, story } = useV2Tournament()
+  const { tournament, results } = useV2Tournament()
+  const race = useV2Race()
   const format = getFormat(tournament)
-  const personalBoard = hasIndividualStandings(format)
-  const teamBoard = hasTeamStandings(format)
+  const personal = results.engine === 'individual' && hasIndividualStandings(format)
+  const teams = hasTeamStandings(format)
   const [params, setParams] = useSearchParams()
-  const [scope, setScope] = useState<Scope>(personalBoard ? 'personal' : 'team')
-
-  const matrix: MatrixRow[] =
-    personalBoard && scope === 'team' ? story.matrixTeams : story.matrix
-
+  const from = params.get('from')
+  const origin: Record<string, string> = from === 'matrix' || from === 'about' || from === 'feed' ? { from } : {}
+  const requested = params.get('scope')
+  const scope = teams && (!personal || requested === 'team' ||
+    (!requested && race.matrixTeams.some((row) => row.entryId === params.get('a')))) ? 'team' : 'personal'
+  const matrix = scope === 'team' ? race.matrixTeams : race.matrix
   const options = matrix.map((row) => ({
     value: row.rosterMemberId ?? row.entryId,
-    label:
-      scope === 'personal' && row.athleteName
-        ? `${row.athleteName} · ${row.teamName}`
-        : row.teamName,
+    label: row.athleteName ? row.athleteName + ' · ' + row.teamName : row.teamName,
   }))
-
-  const leftId = params.get('a') ?? options[0]?.value ?? null
-  const rightId = params.get('b') ?? options[1]?.value ?? options[0]?.value ?? null
-  const left = matrix.find((row) => (row.rosterMemberId ?? row.entryId) === leftId)
-  const right = matrix.find((row) => (row.rosterMemberId ?? row.entryId) === rightId)
-  const max = useMemo(() => {
-    const values = [...(left?.cells ?? []), ...(right?.cells ?? [])].map((cell) => cell.grams ?? 0)
-    return Math.max(1, ...values)
-  }, [left, right])
-
-  function setSide(key: 'a' | 'b', value: string | null) {
-    setParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (value) next.set(key, value)
-      else next.delete(key)
-      return next
-    })
-  }
-
+  const left = options.find((opt) => opt.value === params.get('a')) ?? options[0]
+  const others = options.filter((opt) => opt.value !== left?.value)
+  const right = others.find((opt) => opt.value === params.get('b')) ?? others[0]
+  const a = matrix.find((row) => (row.rosterMemberId ?? row.entryId) === left?.value)
+  const b = matrix.find((row) => (row.rosterMemberId ?? row.entryId) === right?.value)
   return (
-    <Stack gap="md">
-      {personalBoard && teamBoard && (
+    <Stack gap="sm">
+      <Group justify="space-between" align="center" gap="xs">
+        <Title order={2} size="h3">Сравнение</Title>
+        <Link className="pc-results-action" to={'/live/t/' + tournament.id + '/matrix'}>К матрице</Link>
+      </Group>
+      {personal && teams && (
         <SegmentedControl
+          aria-label="Зачёт"
           value={scope}
-          onChange={(v) => {
-            setScope(v as Scope)
-            setParams(new URLSearchParams())
-          }}
+          onChange={(v) => setParams({ ...origin, scope: v }, { replace: true })}
           data={[
+            { value: 'team', label: 'Команды' },
             { value: 'personal', label: 'Личный' },
-            { value: 'team', label: 'Командный' },
           ]}
         />
       )}
-      <Select
-        label={scope === 'personal' ? 'Первый спортсмен' : 'Первая команда'}
-        data={options}
-        value={leftId}
-        onChange={(value) => setSide('a', value)}
-        searchable
-      />
-      <Select
-        label={scope === 'personal' ? 'Второй спортсмен' : 'Вторая команда'}
-        data={options}
-        value={rightId}
-        onChange={(value) => setSide('b', value)}
-        searchable
-      />
-      <Track
-        rowName={left?.athleteName ?? left?.teamName ?? '—'}
-        cells={left?.cells ?? []}
-        max={max}
-        color="var(--pc-signal)"
-        slots={story.slots}
-      />
-      <Track
-        rowName={right?.athleteName ?? right?.teamName ?? '—'}
-        cells={right?.cells ?? []}
-        max={max}
-        color="var(--pc-zone-a)"
-        slots={story.slots}
-      />
-    </Stack>
-  )
-}
-
-function Track({
-  rowName,
-  cells,
-  max,
-  color,
-  slots,
-}: {
-  rowName: string
-  cells: { grams: number | null }[]
-  max: number
-  color: string
-  slots: { tour: number; mini: number }[]
-}) {
-  return (
-    <Stack gap={6}>
-      <Text fw={700}>{rowName}</Text>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 120 }}>
-        {slots.map((slot, index) => {
-          const grams = cells[index]?.grams ?? 0
-          return (
-            <div key={`${slot.tour}-${slot.mini}`} style={{ flex: 1 }} title={slotTitle(slot)}>
-              <div
-                style={{
-                  height: `${Math.max(4, (grams / max) * 100)}px`,
-                  background: cells[index]?.grams == null ? 'var(--pc-line)' : color,
-                }}
-              />
-              <Text size="xs" c="dimmed" ta="center">
-                {cells[index]?.grams == null ? '—' : gramsLabel(grams)}
-              </Text>
-            </div>
-          )
-        })}
-      </div>
+      {!a || !b ? (
+        <Text>Для сравнения нужно хотя бы два участника этого зачёта.</Text>
+      ) : (
+        <>
+          <Select
+            label={scope === 'personal' ? 'Первый спортсмен' : 'Первая команда'}
+            data={options.filter((opt) => opt.value !== right.value)}
+            value={left.value}
+            onChange={(value) => value && setParams({ ...origin, scope, a: value, b: right.value }, { replace: true })}
+            searchable
+            allowDeselect={false}
+          />
+          <Select
+            label={scope === 'personal' ? 'Второй спортсмен' : 'Вторая команда'}
+            data={others}
+            value={right.value}
+            onChange={(value) => value && setParams({ ...origin, scope, a: left.value, b: value }, { replace: true })}
+            searchable
+            allowDeselect={false}
+          />
+          {!race.slots.length ? <Text>Мини-туры ещё не опубликованы.</Text> : (
+            <table className="pc-results-grid pc-comparison" style={{ tableLayout: 'fixed' }} aria-label="Вес в мини-турах">
+              <thead>
+                <tr>
+                  <th scope="col">Мини-тур</th>
+                  <th scope="col">{a.athleteName ?? a.teamName}</th>
+                  <th scope="col">{b.athleteName ?? b.teamName}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {race.slots.map((slot, index) => (
+                  <tr key={slot.tour + '-' + slot.mini}>
+                    <th scope="row">{slotTitle(slot)}</th>
+                    {[a, b].map((row) => {
+                      const grams = row.cells[index]?.grams
+                      return <td key={row.rosterMemberId ?? row.entryId}>{grams == null ? '—' : gramsLabel(grams)}</td>
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
     </Stack>
   )
 }

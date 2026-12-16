@@ -1,4 +1,4 @@
-import { IconAntennaBars5, IconDeviceGamepad2, IconHome, IconTrophy, IconUserCircle, IconUsersGroup, type Icon } from '@tabler/icons-react'
+import { IconScaleOutline, IconHome, IconTrophy, IconUserCircle, IconUsersGroup, type Icon } from '@tabler/icons-react'
 import type { AppRole } from '../features/auth/types'
 
 export type NavItem = {
@@ -7,47 +7,33 @@ export type NavItem = {
     icon: Icon
     /** Пункт, который судья должен заметить сразу после входа. */
     accent?: boolean
-    /** Красный мерцающий пункт идущего турнира. */
-    pulse?: boolean
 }
 
-export function getNavItems(role?: AppRole | null, options?: { live?: boolean }): NavItem[] {
-    const items: NavItem[] = [{ to: '/', label: 'Главная', icon: IconHome }]
-    if (options?.live) {
-        items.push({ to: '/live', label: 'LIVE', icon: IconAntennaBars5, pulse: true })
-    }
-    items.push(
-        { to: '/leagues', label: 'Лиги', icon: IconTrophy },
+export function getNavItems(role?: AppRole | null, signedIn = Boolean(role)): NavItem[] {
+    const items: NavItem[] = [
+        { to: '/', label: 'Главная', icon: IconHome },
+        { to: '/tournament', label: 'Турниры', icon: IconTrophy },
         { to: '/people', label: 'Участники', icon: IconUsersGroup },
-        { to: '/profile', label: 'Профиль', icon: IconUserCircle },
-    )
+    ]
+    if (signedIn) items.push({ to: '/profile', label: 'Профиль', icon: IconUserCircle })
     if (role === 'judge') {
-        return [{ to: '/staff/console', label: 'Пульт', icon: IconDeviceGamepad2, accent: true }, ...items]
+        return [{ to: '/staff/console', label: 'Пульт', icon: IconScaleOutline, accent: true }, ...items]
     }
     return items
 }
 
+// Account and judge actions live outside the three public tabs.
+export function getMobileNavItems(): NavItem[] {
+    return getNavItems(null, false)
+}
+
 export function isNavActive(pathname: string, to: string) {
-    if (to === '/') {
-        return pathname === '/'
+    const matches = (base: string) => pathname === base || pathname.startsWith(base + '/')
+    if (to === '/') return pathname === '/'
+    const directory = ['/people', '/athletes', '/teams', '/live/athletes', '/live/teams'].some(matches)
+    if (to === '/people') return directory
+    if (to === '/tournament') {
+        return !directory && ['/tournament', '/leagues', '/festivals', '/results', '/live', '/v2'].some(matches)
     }
-    if (to === '/leagues') {
-        return (
-            pathname === '/leagues' ||
-            pathname.startsWith('/leagues/') ||
-            pathname === '/festivals' ||
-            pathname === '/tournament' ||
-            pathname.startsWith('/tournament/')
-        )
-    }
-    if (to === '/people') {
-        return pathname === '/people' || pathname.startsWith('/athletes') || pathname.startsWith('/teams')
-    }
-    if (to === '/profile') {
-        return pathname === '/profile'
-    }
-    if (to === '/live') {
-        return pathname === '/live' || pathname.startsWith('/live/')
-    }
-    return pathname === to || pathname.startsWith(`${to}/`)
+    return matches(to)
 }

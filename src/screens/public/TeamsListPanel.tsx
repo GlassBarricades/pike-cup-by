@@ -10,17 +10,17 @@ import {
   UnstyledButton,
 } from '@mantine/core'
 import { IconPlus, IconSearch } from '@tabler/icons-react'
-import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Panel } from '../../ui'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageTournament } from '../../features/auth/permissions'
-import { createTeam, fetchActiveMemberships } from '../../features/tournament/api'
-import { tournamentKeys, useTeamsCatalog } from '../../features/tournament/hooks'
+import { createTeam } from '../../features/tournament/api'
+import { tournamentKeys, useAthletesCatalog, useTeamsCatalog } from '../../features/tournament/hooks'
 
 export function TeamsListPanel() {
   const { teamId } = useParams()
-  const { data: teams = [], isLoading } = useTeamsCatalog()
+  const { data: teams = [], isLoading, isError, refetch } = useTeamsCatalog()
   const { role } = useAuth()
   const canEdit = canManageTournament(role)
   const [q, setQ] = useState('')
@@ -29,27 +29,19 @@ export function TeamsListPanel() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const memberQueries = useQueries({
-    queries: teams.map((t) => ({
-      queryKey: ['team', t.id, 'members'] as const,
-      queryFn: () => fetchActiveMemberships(t.id),
-      staleTime: 30_000,
-    })),
-  })
-
+  // Share the directory cache instead of fetching every team's roster separately.
+  const catalog = useAthletesCatalog()
   const rows = useMemo(() => {
-    return teams.map((team, index) => {
-      const members = memberQueries[index]?.data ?? []
-      const roster =
-        members.length === 0
-          ? 'Состав не назначен'
-          : members
-              .map((m) => m.athlete?.full_name)
-              .filter(Boolean)
-              .join(' · ')
-      return { team, roster }
-    })
-  }, [teams, memberQueries])
+    const rosters = new Map<string, string[]>()
+    for (const athlete of catalog.data ?? []) {
+      const teamId = athlete.current_team_id
+      if (!teamId) continue
+      const names = rosters.get(teamId) ?? []
+      names.push(athlete.full_name)
+      rosters.set(teamId, names)
+    }
+    return teams.map(team => ({ team, roster: rosters.get(team.id)?.join(' · ') ?? '' }))
+  }, [teams, catalog.data])
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase()
@@ -92,7 +84,8 @@ export function TeamsListPanel() {
       </Group>
 
       <TextInput
-        placeholder="Поиск по названию или рыбакам"
+        aria-label="Поиск команд"
+        placeholder="Команда или фамилия рыбака"
         leftSection={<IconSearch size={16} />}
         value={q}
         onChange={(e) => setQ(e.currentTarget.value)}
@@ -100,6 +93,16 @@ export function TeamsListPanel() {
 
       {isLoading && <Text c="dimmed">Загрузка…</Text>}
 
+      {catalog.isLoading && !isLoading && <Text role="status" c="dimmed">Загружаем составы…</Text>}
+      {(isError || catalog.isError) && (
+        <Group gap="xs">
+          <Text size="sm">{isError ? 'Не удалось загрузить команды.' : 'Составы команд не загрузились.'}</Text>
+          <Button size="sm" variant="light" onClick={() => {
+            if (isError) void refetch()
+            if (catalog.isError) void catalog.refetch()
+          }}>Повторить</Button>
+        </Group>
+      )}
       <Panel p={0}>
         {filtered.map(({ team, roster }, i) => {
           const active = team.id === teamId
@@ -127,12 +130,12 @@ export function TeamsListPanel() {
                 {team.name}
               </Text>
               <Text size="xs" c="dimmed" lineClamp={2}>
-                {roster}
+                {roster || (catalog.isSuccess ? 'Состав не указан' : '')}
               </Text>
             </UnstyledButton>
           )
         })}
-        {!isLoading && filtered.length === 0 && (
+        {!isLoading && !isError && catalog.isSuccess && filtered.length === 0 && (
           <Text c="dimmed" size="sm" p="sm">
             Ничего не найдено
           </Text>

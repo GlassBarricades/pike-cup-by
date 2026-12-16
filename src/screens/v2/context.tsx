@@ -1,7 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
-import { Text } from '@mantine/core'
-import { Outlet, useParams } from 'react-router-dom'
-import { useCheerSync } from '../../features/tournament/cheer'
+import { Button, Stack, Text } from '@mantine/core'
+import { Link, Outlet, useMatch, useParams } from 'react-router-dom'
 import { getFormat, isAthleteCatch, usesAthleteDraw } from '../../features/tournament/formats'
 import { computeResults, type TournamentResults } from '../../features/tournament/formats/results'
 import {
@@ -12,13 +11,6 @@ import {
   useSegments,
   useTournament,
 } from '../../features/tournament/hooks'
-import {
-  buildIndividualRace,
-  buildRace,
-  projectStory,
-  type DayStory,
-  type RaceData,
-} from '../../features/tournament/spectator'
 import type {
   AthleteDraw,
   CatchRow,
@@ -27,7 +19,6 @@ import type {
   Tournament,
   TournamentEntry,
 } from '../../features/tournament/types'
-import { useNow } from '../../features/tournament/useNow'
 
 export type V2TournamentValue = {
   tournament: Tournament
@@ -37,8 +28,10 @@ export type V2TournamentValue = {
   segments: ScheduleSegment[]
   draws: AthleteDraw[]
   results: TournamentResults
-  race: RaceData
-  story: DayStory
+  refresh: () => void
+  refreshing: boolean
+  refreshFailed: boolean
+  catchesUpdatedAt: number
 }
 
 const V2TournamentContext = createContext<V2TournamentValue | null>(null)
@@ -49,63 +42,69 @@ export function useV2Tournament() {
   return value
 }
 
+const noDraws: AthleteDraw[] = []
+const noEntries: TournamentEntry[] = []
+const noCatches: CatchRow[] = []
+const noMiniTours: MiniTour[] = []
+
 export function V2TournamentProvider({ children }: { children: ReactNode }) {
   const { tournamentId } = useParams()
   const tournamentQuery = useTournament(tournamentId)
-  const id = tournamentQuery.data?.id
-  const format = tournamentQuery.data ? getFormat(tournamentQuery.data) : null
-  const needsDraws = format ? usesAthleteDraw(format) || isAthleteCatch(format) : false
-  const entriesQuery = useEntries(id)
-  const catchesQuery = useCatches(id)
-  const miniQuery = useMiniTours(id)
+  const tournament = tournamentQuery.data?.status === 'draft' ? null : tournamentQuery.data
+  const id = tournament?.id
+  // About (including legacy links), map and the stage redirect need no scoring requests.
+  const match = useMatch('/live/t/:tournamentId/:view/*')
+  const view = match?.params.view
+  const scores = Boolean(view && !['about', 'schedule', 'map', 'teams'].includes(view))
+  const scoreId = scores ? id : undefined
+  const needsEntries = scores || view === 'teams'
+  const format = tournament ? getFormat(tournament) : null
+  const needsDraws = scores && format ? usesAthleteDraw(format) || isAthleteCatch(format) : false
+  const entriesQuery = useEntries(needsEntries ? id : undefined)
+  const catchesQuery = useCatches(scoreId)
+  const miniQuery = useMiniTours(scoreId)
   const segmentsQuery = useSegments(id)
   const drawsQuery = useAthleteDraws(needsDraws ? id : undefined)
-  useCheerSync(id)
-  const now = useNow(5_000)
-  const tournament = tournamentQuery.data
-  const entries = entriesQuery.data ?? []
-  const catches = catchesQuery.data ?? []
-  const miniTours = miniQuery.data ?? []
-  const segments = segmentsQuery.data ?? []
-  const draws = drawsQuery.data ?? []
-
+  const entries = needsEntries ? entriesQuery.data : noEntries
+  const catches = scores ? catchesQuery.data : noCatches
+  const miniTours = scores ? miniQuery.data : noMiniTours
+  const segments = segmentsQuery.data
+  const draws = needsDraws ? drawsQuery.data : noDraws
   const results = useMemo(() => {
-    if (!tournament) return null
+    if (!tournament || !entries || !catches || !miniTours || !draws) return null
     return computeResults({ tournament, entries, catches, miniTours, draws })
   }, [tournament, entries, catches, miniTours, draws])
 
-  const race = useMemo(() => {
-    if (!tournament || !format) return null
-    if (isAthleteCatch(format)) {
-      return buildIndividualRace(format, tournament, entries, catches, miniTours, segments, draws)
+  const active = [
+    tournamentQuery,
+    ...(id ? [segmentsQuery] : []),
+    ...(id && needsEntries ? [entriesQuery] : []),
+    ...(scoreId ? [catchesQuery, miniQuery] : []),
+    ...(scoreId && needsDraws ? [drawsQuery] : []),
+  ]
+  const refresh = () => active.forEach((q) => void q.refetch({ cancelRefetch: false }))
+  const refreshFailed = active.some((q) => q.isError || q.isPaused)
+  const refreshing = active.some((q) => q.isFetching)
+
+  if (!tournament || !entries || !catches || !miniTours || !segments || !draws || !results) {
+    if (!refreshFailed && active.some((q) => q.isLoading)) {
+      return <Text role="status" c="dimmed">Загрузка турнира…</Text>
     }
-    return buildRace(tournament, entries, catches, miniTours, segments)
-  }, [tournament, format, entries, catches, miniTours, segments, draws])
-
-  const story = useMemo(
-    () =>
-      tournament && race
-        ? projectStory(race, tournament, entries, catches, miniTours, segments, now, draws)
-        : null,
-    [tournament, race, entries, catches, miniTours, segments, now, draws],
-  )
-
-  if (
-    tournamentQuery.isLoading ||
-    (id &&
-      (entriesQuery.isLoading ||
-        catchesQuery.isLoading ||
-        miniQuery.isLoading ||
-        segmentsQuery.isLoading ||
-        (needsDraws && drawsQuery.isLoading)))
-  ) {
-    return <Text c="dimmed">Загрузка…</Text>
+    return (
+      <Stack align="start">
+        <Text role="alert">{refreshFailed ? 'Не удалось загрузить данные турнира' : 'Турнир не найден'}</Text>
+        {refreshFailed && <Button onClick={refresh} loading={refreshing}>Повторить</Button>}
+        <Link to="/tournament">Все турниры</Link>
+      </Stack>
+    )
   }
-  if (!tournament || !results || !race || !story) return <Text>Турнир не найден</Text>
 
   return (
     <V2TournamentContext.Provider
-      value={{ tournament, entries, catches, miniTours, segments, draws, results, race, story }}
+      value={{
+        tournament, entries, catches, miniTours, segments, draws, results,
+        refresh, refreshing, refreshFailed, catchesUpdatedAt: scores ? catchesQuery.dataUpdatedAt : 0,
+      }}
     >
       {children}
     </V2TournamentContext.Provider>
