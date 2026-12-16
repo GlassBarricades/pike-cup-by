@@ -1,13 +1,50 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Stack, Text } from '@mantine/core'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Badge, Button, Group, SegmentedControl, Select, Stack, Text, TextInput, UnstyledButton } from '@mantine/core'
+import { IconSearch } from '@tabler/icons-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageTournament } from '../../features/auth/permissions'
+import { addCatch, deleteCatch, isZoneWeighingCompleted, setZoneWeighingCompleted } from '../../features/tournament/api'
+import { getFormat, isAthleteCatch, speciesEnabled } from '../../features/tournament/formats'
 import { formatTournamentDate, statusLabel } from '../../features/tournament/date'
-import { useMyZoneAssignments, useTournaments } from '../../features/tournament/hooks'
-import type { ZoneCode } from '../../features/tournament/types'
-import { EmptyState } from '../../ui'
-import { JudgeBoard } from './JudgeBoard'
-import './judge.css'
+import {
+    tournamentKeys,
+    useCatchAuthors,
+    useCatches,
+    useEntries,
+    useMiniTours,
+    useMyZoneAssignments,
+    useRefreshTournament,
+    useSegments,
+    useTournament,
+    useTournaments,
+    useZoneJudges,
+} from '../../features/tournament/hooks'
+import { IndividualConsole } from './IndividualConsole'
+import { WeightNumpad } from './WeightNumpad'
+import { useTournamentDayClosed } from '../../features/tournament/useTournamentDayClosed'
+import {
+    getCurrentPhase,
+    isFishingComplete,
+    physicalZone,
+    previousFishingSlot,
+    resolveMapWindow,
+    resolveWeighTarget,
+    slotTitle,
+    tourNumberFromPhase,
+} from '../../features/tournament/schedule'
+import { useNow } from '../../features/tournament/useNow'
+import {
+    entryTeamName,
+    type CatchRow,
+    type MiniTour,
+    type Tournament,
+    type ZoneCode,
+    type ZoneJudgeAssignment,
+} from '../../features/tournament/types'
+import { EmptyState, Panel, VenueMapView } from '../../ui'
+
+type Panel = 'console' | 'results'
 
 const CONSOLE_TOURNAMENT_KEY = 'pikecup.judgeConsoleTournamentId'
 
@@ -28,6 +65,25 @@ function writeConsoleTournamentId(id: string | null) {
     }
 }
 
+function tourWeight(entryId: string, tourNumber: number, catches: CatchRow[], miniTours: MiniTour[]): number {
+    const miniIds = new Set(miniTours.filter((m) => m.tour_number === tourNumber).map((m) => m.id))
+    return catches.filter((c) => c.entry_id === entryId && miniIds.has(c.mini_tour_id)).reduce((sum, c) => sum + c.weight_grams, 0)
+}
+
+function tourCatches(entryId: string, tourNumber: number, catches: CatchRow[], miniTours: MiniTour[]): CatchRow[] {
+    const miniIds = new Set(miniTours.filter((m) => m.tour_number === tourNumber).map((m) => m.id))
+    return catches.filter((c) => c.entry_id === entryId && miniIds.has(c.mini_tour_id)).sort((a, b) => a.created_at.localeCompare(b.created_at))
+}
+
+function formatLogTime(iso: string): string {
+    return new Date(iso).toLocaleString('ru-RU', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+    })
+}
+
 export function ConsoleScreen() {
     const { user, role, loading: authLoading } = useAuth()
     const isOrg = canManageTournament(role)
@@ -35,11 +91,9 @@ export function ConsoleScreen() {
         data: assignments = [],
         isPending: assignmentsPending,
         isFetched: assignmentsFetched,
-        isError: assignmentsError,
-        refetch: refetchAssignments,
     } = useMyZoneAssignments(user?.id)
     const needsOrgFallback = Boolean(isOrg && assignmentsFetched && assignments.length === 0)
-    const { data: allTournaments = [], isPending: tournamentsPending, isError: tournamentsError, refetch: refetchTournaments } = useTournaments(
+    const { data: allTournaments = [], isPending: tournamentsPending } = useTournaments(
         undefined,
         Boolean(isOrg),
     )
@@ -54,6 +108,12 @@ export function ConsoleScreen() {
         setPickedId(id)
         writeConsoleTournamentId(id)
     }, [])
+
+    const assignmentByTournament = useMemo(() => {
+        const map = new Map<string, ZoneJudgeAssignment>()
+        for (const row of assignments) map.set(row.tournament_id, row)
+        return map
+    }, [assignments])
 
     const selectable = useMemo(() => {
         if (assignments.length > 0) {
@@ -95,18 +155,6 @@ export function ConsoleScreen() {
         )
     }
 
-    if (assignmentsError || (needsOrgFallback && tournamentsError)) {
-        return (
-            <Stack align="center" gap="sm" p="md">
-                <Text role="alert">Не удалось загрузить турниры и назначения.</Text>
-                <Button variant="default" onClick={() => {
-                    void refetchAssignments()
-                    if (isOrg) void refetchTournaments()
-                }}>Обновить</Button>
-            </Stack>
-        )
-    }
-
     if (!isOrg && assignments.length === 0) {
         return (
             <EmptyState
@@ -131,13 +179,715 @@ export function ConsoleScreen() {
         )
     }
 
+    const assignedZone =
+        assignmentByTournament.get(active.id)?.zone ?? active.zone
+
     return (
-        <JudgeBoard
-            key={`${user.id}:${active.id}:${active.zone ?? 'staff'}`}
-            tournament={active.tournament}
-            assignedZone={active.zone}
-            options={selectable.map((s) => ({ value: s.id, label: s.label }))}
-            pickTournament={pickTournament}
-        />
+        <Stack gap="sm">
+            {selectable.length > 1 && (
+                <Select
+                    label="Турнир"
+                    data={selectable.map((s) => ({ value: s.id, label: s.label }))}
+                    value={active.id}
+                    onChange={(v) => {
+                        if (v) pickTournament(v)
+                    }}
+                    searchable
+                    size="sm"
+                />
+            )}
+            {isAthleteCatch(getFormat(active.tournament)) ? (
+                <IndividualConsole tournament={active.tournament} assignedZone={assignedZone} />
+            ) : (
+                <PikecupConsole tournament={active.tournament} assignedZone={assignedZone} />
+            )}
+        </Stack>
+    )
+}
+
+function PikecupConsole({
+    tournament,
+    assignedZone,
+}: {
+    tournament: Tournament
+    assignedZone: ZoneCode | null
+}) {
+    const { user, role } = useAuth()
+    const isOrg = canManageTournament(role)
+    const tournamentId = tournament.id
+    const { data: liveTournament } = useTournament(tournamentId)
+    const activeTournament = liveTournament ?? tournament
+    const closed = useTournamentDayClosed(activeTournament)
+    const format = getFormat(activeTournament)
+    const now = useNow()
+
+    const { data: entries = [] } = useEntries(tournamentId)
+    const { data: miniTours = [] } = useMiniTours(tournamentId)
+    const { data: catches = [] } = useCatches(tournamentId)
+    const { data: segments = [] } = useSegments(tournamentId)
+    const { data: zoneJudges = [], isPending: zoneJudgesPending } = useZoneJudges(tournamentId)
+    const { data: authors } = useCatchAuthors(catches)
+    const { refresh, isFetching: refreshing } = useRefreshTournament(tournamentId)
+
+    const queryClient = useQueryClient()
+    const scrollerRef = useRef<HTMLDivElement>(null)
+
+    const myAssignment = useMemo(
+        () =>
+            assignedZone
+                ? ({ zone: assignedZone } as { zone: ZoneCode })
+                : (zoneJudges.find((j) => j.user_id === user?.id) ?? null),
+        [assignedZone, zoneJudges, user?.id],
+    )
+
+    const [orgZone, setOrgZone] = useState<ZoneCode>('A')
+    const zone: ZoneCode | null = myAssignment?.zone ?? (isOrg ? orgZone : null)
+    const showOrgZonePicker = isOrg && !myAssignment?.zone
+
+    const phase = getCurrentPhase(activeTournament, segments, now)
+    const scheduleTour = tourNumberFromPhase(phase)
+    const [manualTour, setManualTour] = useState<number | null>(null)
+    const tourNumber: number = manualTour ?? scheduleTour ?? 1
+
+    useEffect(() => {
+        if (scheduleTour) setManualTour(null)
+    }, [scheduleTour])
+
+    const [panel, setPanel] = useState<Panel>('console')
+    const [search, setSearch] = useState('')
+    const [editingEntryId, setEditingEntryId] = useState<string | null>(null)
+    const [editingMiniTourId, setEditingMiniTourId] = useState<string | null>(null)
+    const [addMiniTourId, setAddMiniTourId] = useState<string | null>(null)
+    const [addEntryId, setAddEntryId] = useState<string | null>(null)
+    const [catchSpecies, setCatchSpecies] = useState<string | null>(null)
+    const [failedSave, setFailedSave] = useState<{
+        grams: number
+        entryId: string
+        miniTourId: string
+        species?: string | null
+    } | null>(null)
+    const [savedNote, setSavedNote] = useState(false)
+    const [showVenueMap, setShowVenueMap] = useState(false)
+    const swipeLocked = Boolean(editingEntryId)
+
+    const speciesOn = speciesEnabled(format)
+    const speciesList = format.catch.species.list
+    const minFishWeightG = format.catch.minFishWeightG
+
+    useEffect(() => {
+        if (!speciesOn) {
+            setCatchSpecies(null)
+            return
+        }
+        if (catchSpecies && speciesList.includes(catchSpecies)) return
+        setCatchSpecies(speciesList[0] ?? null)
+    }, [speciesOn, speciesList, catchSpecies])
+
+    const zoneEntries = useMemo(() => {
+        const needle = search.trim().toLocaleLowerCase('ru')
+        return entries
+            .filter((e) => physicalZone(e.start_zone, tourNumber, format) === zone)
+            .filter((e) => {
+                if (!needle) return true
+                return entryTeamName(e).toLocaleLowerCase('ru').includes(needle)
+            })
+            .sort((a, b) => entryTeamName(a).localeCompare(entryTeamName(b), 'ru'))
+    }, [entries, tourNumber, zone, search, format])
+
+    const weighedCount = useMemo(
+        () => zoneEntries.filter((e) => tourWeight(e.id, tourNumber, catches, miniTours) > 0).length,
+        [zoneEntries, tourNumber, catches, miniTours]
+    )
+
+    const resultGroups = useMemo(() => {
+        return zoneEntries
+            .map((entry) => {
+                const rows = tourCatches(entry.id, tourNumber, catches, miniTours)
+                const weight = rows.reduce((sum, c) => sum + c.weight_grams, 0)
+                return { entry, rows, weight }
+            })
+            .filter((r) => r.rows.length > 0)
+            .sort((a, b) => entryTeamName(a.entry).localeCompare(entryTeamName(b.entry), 'ru'))
+    }, [zoneEntries, tourNumber, catches, miniTours])
+
+    const tourMinis = useMemo(
+        () =>
+            miniTours
+                .filter((m) => m.tour_number === tourNumber)
+                .slice()
+                .sort((a, b) => a.mini_number - b.mini_number),
+        [miniTours, tourNumber],
+    )
+
+    const addTeamOptions = useMemo(
+        () =>
+            entries
+                .filter((e) => physicalZone(e.start_zone, tourNumber, format) === zone)
+                .slice()
+                .sort((a, b) => entryTeamName(a).localeCompare(entryTeamName(b), 'ru'))
+                .map((e) => ({ value: e.id, label: entryTeamName(e) })),
+        [entries, tourNumber, zone, format],
+    )
+
+    const editingEntry = entries.find((e) => e.id === editingEntryId)
+    const mapWindow = resolveMapWindow(activeTournament, segments, now)
+    const clockKey = mapWindow
+        ? `${mapWindow.state}-${mapWindow.state === 'off' ? mapWindow.label : `${mapWindow.tour}-${mapWindow.mini}`}-${phase?.kind ?? ''}-${tourNumber}`
+        : 'none'
+    const [stepState, setStepState] = useState({ key: '', back: false })
+    if (stepState.key !== clockKey) {
+        setStepState({ key: clockKey, back: false })
+    }
+    const baseTarget = mapWindow
+        ? resolveWeighTarget({
+              window: mapWindow,
+              segments,
+              phaseKind: phase?.kind ?? null,
+              selectedTour: tourNumber,
+              stepBack: false,
+          })
+        : { slot: null, note: null }
+    const weighTarget = mapWindow
+        ? resolveWeighTarget({
+              window: mapWindow,
+              segments,
+              phaseKind: phase?.kind ?? null,
+              selectedTour: tourNumber,
+              stepBack: stepState.back,
+          })
+        : baseTarget
+    const canStepBack = baseTarget.slot != null && previousFishingSlot(baseTarget.slot, segments) != null
+    const weighMiniId =
+        weighTarget.slot == null
+            ? null
+            : (miniTours.find((mini) => mini.tour_number === weighTarget.slot?.tour && mini.mini_number === weighTarget.slot?.mini)?.id ?? null)
+    const activeEditMiniTourId = editingMiniTourId ?? weighMiniId
+    const activeEditMini = activeEditMiniTourId
+        ? (miniTours.find((m) => m.id === activeEditMiniTourId) ?? null)
+        : null
+    const weighLabel = weighTarget.slot ? `${slotTitle(weighTarget.slot)}${weighTarget.note ? ` · ${weighTarget.note}` : ''}` : null
+    const editTargetLabel = activeEditMini
+        ? editingMiniTourId
+            ? `${activeEditMini.tour_number === 1 ? 'I' : 'II'} тур · МТ ${activeEditMini.mini_number}`
+            : weighLabel
+        : null
+    const editingWeight = editingEntryId && activeEditMiniTourId
+        ? catches
+              .filter((c) => c.entry_id === editingEntryId && c.mini_tour_id === activeEditMiniTourId)
+              .reduce((sum, c) => sum + c.weight_grams, 0)
+        : 0
+    const msLeft = phase?.endsAtEffective != null ? Math.max(0, phase.endsAtEffective.getTime() - phase.effectiveNow.getTime()) : null
+    const minutesLeft = msLeft != null && (phase?.kind === 'active' || phase?.kind === 'gap') ? Math.ceil(msLeft / 60_000) : null
+
+    useEffect(() => {
+        if (addMiniTourId && !tourMinis.some((m) => m.id === addMiniTourId)) {
+            setAddMiniTourId(null)
+            setAddEntryId(null)
+        }
+    }, [tourMinis, addMiniTourId])
+
+    useEffect(() => {
+        if (addMiniTourId) return
+        if (weighMiniId && tourMinis.some((m) => m.id === weighMiniId)) {
+            setAddMiniTourId(weighMiniId)
+        } else if (tourMinis[0]) {
+            setAddMiniTourId(tourMinis[0].id)
+        }
+    }, [weighMiniId, tourMinis, addMiniTourId])
+
+    const invalidate = useCallback(async () => {
+        if (tournamentId) {
+            await queryClient.invalidateQueries({ queryKey: tournamentKeys.catches(tournamentId) })
+        }
+    }, [queryClient, tournamentId])
+
+    const fishingDone = isFishingComplete(activeTournament, segments, now)
+    const weighingDone = isZoneWeighingCompleted(zoneJudges, zone)
+    const inputLocked = closed || weighingDone
+
+    const weighDoneMutation = useMutation({
+        mutationFn: (completed: boolean) => {
+            if (!tournamentId || !zone) throw new Error('Нет зоны')
+            return setZoneWeighingCompleted({ tournamentId, zone, completed })
+        },
+        onSuccess: async () => {
+            if (tournamentId) {
+                await queryClient.invalidateQueries({ queryKey: tournamentKeys.zoneJudges(tournamentId) })
+            }
+        },
+    })
+
+    const saveMutation = useMutation({
+        mutationFn: (input: {
+            grams: number
+            entryId: string
+            miniTourId: string
+            species?: string | null
+        }) => {
+            if (closed) throw new Error('Турнир завершён')
+            if (weighingDone) throw new Error('Взвешивание зоны завершено — нажмите «Продолжить взвешивание»')
+            if (speciesOn && !input.species) throw new Error('Выберите вид рыбы')
+            const belowMin = minFishWeightG != null && input.grams < minFishWeightG
+            return addCatch({
+                entryId: input.entryId,
+                miniTourId: input.miniTourId,
+                weightGrams: input.grams,
+                userId: user!.id,
+                tournamentId: tournamentId,
+                species: speciesOn ? input.species ?? null : undefined,
+                counted: belowMin ? false : undefined,
+            })
+        },
+        onMutate: async () => {
+            if (!tournamentId) return
+            await queryClient.cancelQueries({ queryKey: tournamentKeys.catches(tournamentId) })
+        },
+        onSuccess: (row) => {
+            if (tournamentId) {
+                queryClient.setQueryData<CatchRow[]>(tournamentKeys.catches(tournamentId), (prev) => {
+                    const list = prev ?? []
+                    if (list.some((c) => c.id === row.id)) return list
+                    return [row, ...list]
+                })
+            }
+            setFailedSave(null)
+            setSavedNote(true)
+            setEditingEntryId(null)
+            setEditingMiniTourId(null)
+        },
+        onError: (_error, input) => {
+            setSavedNote(false)
+            setFailedSave(input)
+        },
+    })
+
+    useEffect(() => {
+        if (!savedNote) return
+        const timer = window.setTimeout(() => setSavedNote(false), 2500)
+        return () => window.clearTimeout(timer)
+    }, [savedNote])
+
+    const deleteMutation = useMutation({
+        mutationFn: (catchId: string) => deleteCatch(catchId),
+        onSuccess: invalidate,
+    })
+
+    const goToPanel = (next: Panel) => {
+        setPanel(next)
+        const el = scrollerRef.current
+        if (!el) return
+        el.scrollTo({ left: next === 'results' ? el.clientWidth : 0, behavior: 'smooth' })
+    }
+
+    const onScroll = () => {
+        const el = scrollerRef.current
+        if (!el || swipeLocked) return
+        const next: Panel = el.scrollLeft > el.clientWidth * 0.45 ? 'results' : 'console'
+        setPanel(next)
+    }
+
+    useEffect(() => {
+        if (swipeLocked) return
+        const el = scrollerRef.current
+        if (!el) return
+        el.scrollTo({ left: panel === 'results' ? el.clientWidth : 0, behavior: 'auto' })
+    }, [swipeLocked, panel])
+
+    if (!isOrg && !assignedZone && zoneJudgesPending) {
+        return (
+            <Text size="sm" c="dimmed" p="md">
+                Загрузка зоны…
+            </Text>
+        )
+    }
+
+    if (!isOrg && !myAssignment) {
+        return (
+            <EmptyState
+                title="Пульт судьи"
+                description="Вас ещё не назначили на зону этого турнира. Попросите организатора добавить вас в «Судьи зон»."
+            />
+        )
+    }
+
+    return (
+        <div className={`pc-judge-console ${swipeLocked ? 'pc-judge-console--locked' : ''}`}>
+            <Stack gap="sm" className="pc-judge-console-header">
+                {closed && (
+                    <Text size="sm" c="dimmed">
+                        Турнир завершён. Взвешивание закрыто до перезапуска.
+                    </Text>
+                )}
+                {activeTournament.map_mode === 'geo' && activeTournament.venue_map && (
+                    <Stack gap={6}>
+                        <Button
+                            size="compact-xs"
+                            variant="light"
+                            onClick={() => setShowVenueMap((v) => !v)}
+                        >
+                            {showVenueMap ? 'Скрыть карту площадки' : 'Карта площадки'}
+                        </Button>
+                        {showVenueMap && (
+                            <VenueMapView venueMap={activeTournament.venue_map} height={220} />
+                        )}
+                    </Stack>
+                )}
+                {fishingDone && !closed && (
+                    <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                        <Text size="sm" c={weighingDone ? 'teal' : 'dimmed'}>
+                            {weighingDone
+                                ? `Зона ${zone}: взвешивание отмечено как завершённое`
+                                : 'Ловля окончена — вес пишется в последний мини-тур'}
+                        </Text>
+                        <Button
+                            size="compact-sm"
+                            color={weighingDone ? 'gray' : 'signal'}
+                            variant={weighingDone ? 'light' : 'filled'}
+                            loading={weighDoneMutation.isPending}
+                            disabled={!zone}
+                            onClick={() => {
+                                if (!weighingDone) {
+                                    if (!window.confirm(`Отметить взвешивание зоны ${zone} как завершённое?`)) return
+                                }
+                                setEditingEntryId(null)
+                                weighDoneMutation.mutate(!weighingDone)
+                            }}
+                        >
+                            {weighingDone ? 'Продолжить взвешивание' : 'Закончить взвешивание'}
+                        </Button>
+                    </Group>
+                )}
+                {weighDoneMutation.isError && (
+                    <Text size="sm" c="red">
+                        {(weighDoneMutation.error as Error).message}
+                    </Text>
+                )}
+                {failedSave && !editingEntryId && (
+                    <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+                        <Text size="sm" c="red">
+                            Не записано {failedSave.grams.toLocaleString('ru-RU')} г
+                        </Text>
+                        <Button
+                            size="compact-xs"
+                            color="signal"
+                            loading={saveMutation.isPending}
+                            onClick={() => saveMutation.mutate(failedSave)}
+                        >
+                            Повторить
+                        </Button>
+                    </Group>
+                )}
+                {savedNote && !failedSave && (
+                    <Text size="sm" c="dimmed">
+                        Записано
+                    </Text>
+                )}
+                <Group justify="space-between" align="center" wrap="wrap" gap="xs">
+                    <Group gap="xs">
+                        <Badge color={zone === 'A' ? 'zoneA' : 'zoneB'} size="lg" variant="filled">
+                            Зона {zone}
+                        </Badge>
+                        <Badge variant="outline" color="gray" className="pc-tabular">
+                            {weighedCount}/{zoneEntries.length}
+                        </Badge>
+                    </Group>
+                    <Group gap="xs">
+                        <Button size="compact-xs" variant="light" color="signal" loading={refreshing} onClick={() => void refresh()}>
+                            Обновить
+                        </Button>
+                        <SegmentedControl
+                            size="xs"
+                            value={String(tourNumber)}
+                            onChange={(v) => setManualTour(Number(v) as 1 | 2)}
+                            data={[
+                                { value: '1', label: 'I тур' },
+                                { value: '2', label: 'II тур' },
+                            ]}
+                        />
+                    </Group>
+                </Group>
+                {mapWindow && (
+                    <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+                        <Text size="sm" fw={700} lineClamp={1}>
+                            {mapWindow.label}
+                        </Text>
+                        {minutesLeft != null && (
+                            <Text className="pc-tabular" fw={800} c="signal" style={{ flexShrink: 0 }}>
+                                {minutesLeft} мин
+                            </Text>
+                        )}
+                    </Group>
+                )}
+                {(activeTournament.schedule_paused_at || activeTournament.schedule_delay_minutes > 0) && (
+                    <Text size="xs" c="dimmed">
+                        {activeTournament.schedule_paused_at ? 'Пауза' : null}
+                        {activeTournament.schedule_paused_at && activeTournament.schedule_delay_minutes > 0
+                            ? ' · '
+                            : null}
+                        {activeTournament.schedule_delay_minutes > 0
+                            ? `+${activeTournament.schedule_delay_minutes} мин`
+                            : null}
+                    </Text>
+                )}
+                <Group justify="space-between" align="center" wrap="nowrap" gap="xs">
+                    <Text size="xs" c={weighLabel ? undefined : 'dimmed'} lineClamp={2}>
+                        {weighLabel ? `Запишется в ${weighLabel}` : 'Сейчас некуда записать улов'}
+                    </Text>
+                    <Button
+                        size="compact-xs"
+                        variant={stepState.back ? 'filled' : 'default'}
+                        color={stepState.back ? 'signal' : undefined}
+                        disabled={!canStepBack}
+                        onClick={() => setStepState({ key: clockKey, back: !stepState.back })}
+                        style={{ flexShrink: 0 }}
+                    >
+                        это ещё прошлый
+                    </Button>
+                </Group>
+
+                {showOrgZonePicker && (
+                    <SegmentedControl
+                        fullWidth
+                        value={orgZone}
+                        onChange={(v) => setOrgZone(v as ZoneCode)}
+                        data={[
+                            { value: 'A', label: 'Зона A' },
+                            { value: 'B', label: 'Зона B' },
+                        ]}
+                        color={orgZone === 'A' ? 'zoneA' : 'zoneB'}
+                    />
+                )}
+
+                <Group gap={8} justify="center">
+                    <UnstyledButton className={`pc-judge-tab ${panel === 'console' ? 'pc-judge-tab--active' : ''}`} onClick={() => goToPanel('console')}>
+                        Пульт
+                    </UnstyledButton>
+                    <Text c="dimmed" size="sm">
+                        ·
+                    </Text>
+                    <UnstyledButton className={`pc-judge-tab ${panel === 'results' ? 'pc-judge-tab--active' : ''}`} onClick={() => goToPanel('results')}>
+                        Журнал
+                    </UnstyledButton>
+                </Group>
+            </Stack>
+
+            <div ref={scrollerRef} className="pc-judge-swipe" onScroll={onScroll} style={{ overflowX: swipeLocked ? 'hidden' : undefined }}>
+                <section className="pc-judge-panel">
+                    <Stack gap="sm" h="100%">
+                        <TextInput
+                            placeholder="Поиск команды"
+                            leftSection={<IconSearch size={18} />}
+                            value={search}
+                            onChange={(e) => setSearch(e.currentTarget.value)}
+                            size="md"
+                        />
+                        <div className="pc-judge-team-grid">
+                            {zoneEntries.length === 0 ? (
+                                <Text c="dimmed" size="sm" ta="center" py="xl">
+                                    Нет команд в зоне {zone} для этого тура
+                                </Text>
+                            ) : (
+                                zoneEntries.map((entry) => {
+                                    const rows = tourCatches(entry.id, tourNumber, catches, miniTours)
+                                    const w = rows.reduce((sum, c) => sum + c.weight_grams, 0)
+                                    return (
+                                        <UnstyledButton
+                                            key={entry.id}
+                                            className={`pc-judge-team-btn ${w > 0 ? 'pc-judge-team-btn--done' : ''}`}
+                                            onClick={() => {
+                                                if (inputLocked) return
+                                                setEditingMiniTourId(null)
+                                                setEditingEntryId(entry.id)
+                                            }}
+                                        >
+                                            <Text fw={800} size="md" lineClamp={2} ta="center">
+                                                {entryTeamName(entry)}
+                                            </Text>
+                                            <Text className="pc-tabular" size="sm" c={w > 0 ? 'signal' : 'dimmed'} mt={4}>
+                                                {w > 0 ? `${w} г${rows.length > 1 ? ` · ${rows.length}` : ''}` : '—'}
+                                            </Text>
+                                        </UnstyledButton>
+                                    )
+                                })
+                            )}
+                        </div>
+                    </Stack>
+                </section>
+
+                <section className="pc-judge-panel">
+                    <Stack gap="sm" h="100%">
+                        <Text fw={700} size="sm">
+                            Журнал зоны {zone} · {tourNumber === 1 ? 'I' : 'II'} тур
+                        </Text>
+
+                        <Panel
+                            p="sm"
+                            className="pc-judge-add-catch"
+                            style={{
+                                borderColor: 'color-mix(in srgb, var(--pc-signal) 40%, var(--pc-line))',
+                                background: 'color-mix(in srgb, var(--pc-signal) 8%, var(--pc-panel))',
+                            }}
+                        >
+                            <Stack gap="sm">
+                                <div>
+                                    <Text fw={800} size="sm">
+                                        Добавить улов
+                                    </Text>
+                                    <Text size="xs" c="dimmed">
+                                        Выберите мини-тур и команду зоны, затем введите вес
+                                    </Text>
+                                </div>
+                                {inputLocked ? (
+                                    <Text size="sm" c="dimmed">
+                                        {closed
+                                            ? 'Турнир завершён — запись закрыта.'
+                                            : 'Взвешивание зоны завершено. Нажмите «Продолжить взвешивание» выше, чтобы добавить улов.'}
+                                    </Text>
+                                ) : (
+                                    <>
+                                        <Select
+                                            label="Мини-тур"
+                                            placeholder="Выберите МТ"
+                                            data={tourMinis.map((m) => ({
+                                                value: m.id,
+                                                label: `МТ ${m.mini_number}`,
+                                            }))}
+                                            value={addMiniTourId}
+                                            onChange={setAddMiniTourId}
+                                            searchable
+                                            size="md"
+                                        />
+                                        <Select
+                                            label="Команда"
+                                            placeholder="Команда зоны"
+                                            data={addTeamOptions}
+                                            value={addEntryId}
+                                            onChange={setAddEntryId}
+                                            searchable
+                                            size="md"
+                                        />
+                                        <Button
+                                            color="signal"
+                                            size="lg"
+                                            fullWidth
+                                            disabled={!addMiniTourId || !addEntryId}
+                                            onClick={() => {
+                                                if (!addMiniTourId || !addEntryId) return
+                                                setEditingMiniTourId(addMiniTourId)
+                                                setEditingEntryId(addEntryId)
+                                            }}
+                                        >
+                                            Ввести вес
+                                        </Button>
+                                    </>
+                                )}
+                            </Stack>
+                        </Panel>
+
+                        {deleteMutation.isError && (
+                            <Text c="red" size="sm">
+                                {(deleteMutation.error as Error).message}
+                            </Text>
+                        )}
+                        {resultGroups.length === 0 ? (
+                            <Text c="dimmed" size="sm" ta="center" py="xl">
+                                Пока нет записанных весов
+                            </Text>
+                        ) : (
+                            <Stack gap="sm" className="pc-judge-results-list">
+                                {resultGroups.map(({ entry, rows, weight }) => (
+                                    <Stack key={entry.id} gap={6}>
+                                        <Group justify="space-between" wrap="nowrap" gap="xs">
+                                            <Text fw={700} lineClamp={1} style={{ minWidth: 0, flex: 1 }}>
+                                                {entryTeamName(entry)}
+                                            </Text>
+                                            <Text fw={800} className="pc-tabular" size="lg">
+                                                {weight} г
+                                            </Text>
+                                        </Group>
+                                        {rows.map((row) => {
+                                            const authorName =
+                                                (row.created_by && authors?.get(row.created_by)?.full_name) || (row.created_by ? row.created_by.slice(0, 8) : '—')
+                                            const mini = miniTours.find((item) => item.id === row.mini_tour_id)
+                                            return (
+                                                <div key={row.id} className="pc-judge-result-row">
+                                                    <div className="pc-judge-result-main">
+                                                        <Text size="xs" c="dimmed">
+                                                            {formatLogTime(row.created_at)}
+                                                            {mini ? ` · МТ ${mini.mini_number}` : ''}
+                                                            {' · '}
+                                                            {authorName}
+                                                        </Text>
+                                                    </div>
+                                                    <Text fw={700} className="pc-tabular">
+                                                        {row.weight_grams}
+                                                    </Text>
+                                                    <Button
+                                                        size="compact-sm"
+                                                        color="red"
+                                                        variant="subtle"
+                                                        disabled={inputLocked}
+                                                        loading={deleteMutation.isPending && deleteMutation.variables === row.id}
+                                                        onClick={() => {
+                                                            if (
+                                                                !window.confirm(
+                                                                    `Удалить фиксацию «${entryTeamName(entry)}» (${row.weight_grams} г)? Сумма пересчитается.`
+                                                                )
+                                                            ) {
+                                                                return
+                                                            }
+                                                            deleteMutation.mutate(row.id)
+                                                        }}
+                                                    >
+                                                        Удал.
+                                                    </Button>
+                                                </div>
+                                            )
+                                        })}
+                                    </Stack>
+                                ))}
+                            </Stack>
+                        )}
+                    </Stack>
+                </section>
+            </div>
+
+            {editingEntry && user && !inputLocked && (
+                <Stack gap="xs">
+                    {speciesOn ? (
+                        <Select
+                            label="Вид"
+                            size="sm"
+                            data={speciesList.map((s) => ({ value: s, label: s }))}
+                            value={catchSpecies}
+                            onChange={setCatchSpecies}
+                            allowDeselect={false}
+                        />
+                    ) : null}
+                    <WeightNumpad
+                        key={`${editingEntry.id}:${activeEditMiniTourId ?? 'none'}`}
+                        subjectName={entryTeamName(editingEntry)}
+                        recordedGrams={editingWeight}
+                        targetLabel={editTargetLabel}
+                        saving={saveMutation.isPending}
+                        error={saveMutation.isError ? (saveMutation.error as Error).message : null}
+                        onSave={(grams) => {
+                            if (!editingEntryId || !activeEditMiniTourId) return
+                            saveMutation.mutate({
+                                grams,
+                                entryId: editingEntryId,
+                                miniTourId: activeEditMiniTourId,
+                                species: catchSpecies,
+                            })
+                        }}
+                        onClose={() => {
+                            saveMutation.reset()
+                            setEditingEntryId(null)
+                            setEditingMiniTourId(null)
+                        }}
+                    />
+                </Stack>
+            )}
+        </div>
     )
 }

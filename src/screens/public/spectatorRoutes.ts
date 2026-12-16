@@ -46,6 +46,6 @@ export function legacySpectatorTarget({
   return base + (page ? '/' + page : '') + suffix + (hash || anchor)
 }
 
-export function defaultSpectatorTab(stage: 'registration' | 'live' | 'completed') {
-  return stage === 'registration' ? 'about' : 'table'
+export function defaultSpectatorTab(_stage: 'registration' | 'live' | 'completed') {
+  return 'table'
 }

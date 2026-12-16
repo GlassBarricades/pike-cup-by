@@ -6,7 +6,7 @@ describe('public tournament links', () => {
     expect(legacySpectatorTarget({ tournamentId: 'old-id' })).toBe('/live/t/old-id')
     expect(['registration', 'live', 'completed'].map(stage =>
       defaultSpectatorTab(stage as Parameters<typeof defaultSpectatorTab>[0]),
-    )).toEqual(['about', 'table', 'table'])
+    )).toEqual(['table', 'table', 'table'])
   })
 
   it('preserves filters, team deep links and intentional anchors', () => {
