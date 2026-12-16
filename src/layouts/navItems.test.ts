@@ -12,7 +12,7 @@ describe('public navigation', () => {
         for (const role of [null, 'participant', 'organizer', 'admin'] as const) {
             expect(getMobileNavItems(role).map(item => item.to)).toEqual(['/', '/tournament', '/people'])
         }
-        expect(getMobileNavItems('judge').map(item => item.to)).toEqual(['/staff/console', '/', '/tournament', '/people'])
+        expect(getMobileNavItems('judge').map(item => item.to)).toEqual(['/', '/tournament', '/staff/console', '/people'])
     })
 
     it('marks exactly one destination for event, directory and legacy links', () => {

@@ -7,16 +7,20 @@ export function BottomTabBar() {
     const { pathname } = useLocation()
     const { role } = useAuth()
     const items = getMobileNavItems(role)
+    const judgeMode = role === 'judge'
 
     return (
         <Box
             component="nav" aria-label="Основная навигация"
             style={{
                 display: 'grid',
-                gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
+                // Equal space on either side keeps the judge action at the screen midpoint.
+                gridTemplateColumns: judgeMode
+                    ? 'repeat(2, minmax(0, 1fr)) minmax(60px, 0.9fr) minmax(0, 2fr)'
+                    : 'repeat(3, minmax(0, 1fr))',
                 height: '100%',
                 borderTop: '1px solid var(--pc-line)',
-                background: 'var(--pc-panel)',
+                backgroundColor: 'var(--pc-panel)',
                 paddingBottom: 'env(safe-area-inset-bottom)',
             }}
         >
@@ -30,23 +34,27 @@ export function BottomTabBar() {
                         to={to}
                         aria-current={active ? 'page' : undefined}
                         style={{
+                            position: 'relative',
                             display: 'flex',
                             flexDirection: 'column',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            gap: 2,
+                            gap: 4,
                             minHeight: 56,
                             minWidth: 0,
                             paddingInline: 2,
                             textAlign: 'center',
                             color: active ? 'var(--pc-text)' : 'var(--pc-muted)',
-                            background: 'transparent',
-                            borderTop: active ? '2px solid var(--pc-signal)' : '2px solid transparent',
+                            backgroundColor: 'var(--pc-panel)',
                             textDecoration: 'none',
                         }}
                     >
-                        <Icon size={22} stroke={active || marked ? 2 : 1.75} />
-                        <Text size="xs" fw={active || marked ? 700 : 500} className="pc-display" style={{ fontSize: items.length > 3 ? 11 : 13, lineHeight: 1.15, overflowWrap: 'anywhere' }}>
+                        {active && <Box component="span" aria-hidden="true" style={{
+                            position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
+                            width: 30, height: 3, borderRadius: '0 0 2px 2px', backgroundColor: 'var(--pc-signal)',
+                        }} />}
+                        <Icon aria-hidden="true" size={marked ? 24 : 22} stroke={active || marked ? 2.15 : 1.75} color={marked ? 'var(--pc-signal)' : undefined} />
+                        <Text size="xs" fw={active || marked ? 700 : 500} className="pc-display" style={{ fontSize: judgeMode ? 11 : 13, letterSpacing: judgeMode ? 0 : undefined, lineHeight: 1.15 }}>
                             {label}
                         </Text>
                     </UnstyledButton>

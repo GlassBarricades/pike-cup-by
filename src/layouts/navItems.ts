@@ -24,7 +24,10 @@ export function getNavItems(role?: AppRole | null, signedIn = Boolean(role)): Na
 
 // Profile is already reachable from the mobile header.
 export function getMobileNavItems(role?: AppRole | null): NavItem[] {
-    return getNavItems(role, false)
+    const items = getNavItems(role, false)
+    if (role !== 'judge') return items
+    const [console, home, tournaments, people] = items
+    return [home, tournaments, console, people]
 }
 
 export function isNavActive(pathname: string, to: string) {
