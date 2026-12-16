@@ -53,7 +53,7 @@ export function V2Matrix() {
           />
         )}
         {source.length > 1 && (
-          <Link to={'/live/t/' + tournament.id + '/compare?scope=' + scope}>Сравнить</Link>
+          <Link className="pc-results-action" to={'/live/t/' + tournament.id + '/compare?from=matrix&scope=' + scope}>Сравнить</Link>
         )}
       </Group>
       <TextInput type="search" aria-label="Поиск в матрице" placeholder="Команда или фамилия"
@@ -108,7 +108,7 @@ export function V2Matrix() {
                 {rows.map((row) => (
                   <tr key={row.rosterMemberId ?? row.entryId}>
                     <th scope="row">
-                      <Link to={detailLink(tournament.id, row.entryId, row.rosterMemberId)}>
+                      <Link to={detailLink(tournament.id, row.entryId, row.rosterMemberId, false, 'matrix')}>
                         {row.athleteName ?? row.teamName}
                       </Link>
                       {row.athleteName && <Text size="xs" c="dimmed">{row.teamName}{row.junior ? ' · юниор' : ''}</Text>}

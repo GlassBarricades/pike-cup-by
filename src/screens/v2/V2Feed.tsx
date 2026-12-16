@@ -32,7 +32,7 @@ export function WeighIns({ entryId, memberId }: { entryId?: string; memberId?: s
         const title = mini ? slotTitle({ tour: mini.tour_number, mini: mini.mini_number }) : ''
         const personal = hasIndividualStandings(format) && member
         const to = entry && (!entryId || (personal && !memberId))
-          ? detailLink(tournament.id, entry.id, personal ? member.id : null)
+          ? detailLink(tournament.id, entry.id, personal ? member.id : null, false, entryId ? undefined : 'feed')
           : null
         return { row, name, title, to, counted: counted.has(row) }
       })

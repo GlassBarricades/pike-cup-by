@@ -17,7 +17,7 @@ export function V2Teams() {
       const solo = isAthleteCatch(format) && isSoloEntry(entry)
       const name = solo ? members[0]?.full_name_snapshot ?? entryTeamName(entry) : entryTeamName(entry)
       const names = members.map((m) => m.full_name_snapshot)
-      const to = detailLink(tournament.id, entry.id, solo && hasIndividualStandings(format) ? members[0]?.id : null)
+      const to = detailLink(tournament.id, entry.id, solo && hasIndividualStandings(format) ? members[0]?.id : null, false, 'about')
       return { id: entry.id, name, names, solo, to }
     })
     .filter((entry) => matchesName(query, entry.name, ...entry.names))

@@ -13,6 +13,13 @@
   text-decoration-color: var(--pc-muted);
 }
 
+.pc-results a.pc-results-action:not(.mantine-Button-root) {
+  color: var(--pc-signal);
+  text-decoration: underline;
+  text-decoration-color: var(--pc-signal);
+  text-decoration-thickness: 1px;
+}
+
 .pc-results :is(a, button, [tabindex]):focus-visible {
   outline: 2px solid var(--pc-signal);
   outline-offset: -2px;

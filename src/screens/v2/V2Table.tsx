@@ -54,7 +54,6 @@ export function V2Table() {
         {options.length > 1 && (
           <SegmentedControl aria-label="Зачёт" data={options} value={scope} onChange={(v) => change('scope', v)} />
         )}
-        <Link to={base + '/teams'}>Участники и составы</Link>
       </Group>
       <Group gap="xs" wrap="nowrap">
         <TextInput

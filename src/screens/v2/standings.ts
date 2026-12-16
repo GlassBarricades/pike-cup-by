@@ -26,12 +26,13 @@ export function boards(format: TournamentFormat, results: TournamentResults) {
   return available
 }
 
-export function detailLink(id: string, entryId: string, memberId?: string | null, junior = false) {
+export function detailLink(id: string, entryId: string, memberId?: string | null, junior = false, from?: 'matrix' | 'about' | 'feed') {
   const base = '/live/t/' + id + '/team/' + entryId
-  if (!memberId) return base
-  const params = new URLSearchParams({ member: memberId })
+  const params = new URLSearchParams()
+  if (memberId) params.set('member', memberId)
+  if (from) params.set('from', from)
   if (junior) params.set('junior', '1')
-  return base + '?' + params
+  return params.size ? base + '?' + params : base
 }
 
 export function matchesName(query: string, ...names: string[]) {

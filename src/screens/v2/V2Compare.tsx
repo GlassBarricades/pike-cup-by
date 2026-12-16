@@ -1,4 +1,4 @@
-import { SegmentedControl, Select, Stack, Text, Title } from '@mantine/core'
+import { Group, SegmentedControl, Select, Stack, Text, Title } from '@mantine/core'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getFormat, hasIndividualStandings, hasTeamStandings } from '../../features/tournament/formats'
 import { slotTitle } from '../../features/tournament/schedule'
@@ -13,6 +13,8 @@ export function V2Compare() {
   const personal = results.engine === 'individual' && hasIndividualStandings(format)
   const teams = hasTeamStandings(format)
   const [params, setParams] = useSearchParams()
+  const from = params.get('from')
+  const origin: Record<string, string> = from === 'matrix' || from === 'about' || from === 'feed' ? { from } : {}
   const requested = params.get('scope')
   const scope = teams && (!personal || requested === 'team' ||
     (!requested && race.matrixTeams.some((row) => row.entryId === params.get('a')))) ? 'team' : 'personal'
@@ -28,12 +30,15 @@ export function V2Compare() {
   const b = matrix.find((row) => (row.rosterMemberId ?? row.entryId) === right?.value)
   return (
     <Stack gap="sm">
-      <Title order={2} size="h3">Сравнение</Title>
+      <Group justify="space-between" align="center" gap="xs">
+        <Title order={2} size="h3">Сравнение</Title>
+        <Link className="pc-results-action" to={'/live/t/' + tournament.id + '/matrix'}>К матрице</Link>
+      </Group>
       {personal && teams && (
         <SegmentedControl
           aria-label="Зачёт"
           value={scope}
-          onChange={(v) => setParams({ scope: v }, { replace: true })}
+          onChange={(v) => setParams({ ...origin, scope: v }, { replace: true })}
           data={[
             { value: 'team', label: 'Команды' },
             { value: 'personal', label: 'Личный' },
@@ -48,7 +53,7 @@ export function V2Compare() {
             label={scope === 'personal' ? 'Первый спортсмен' : 'Первая команда'}
             data={options.filter((opt) => opt.value !== right.value)}
             value={left.value}
-            onChange={(value) => value && setParams({ scope, a: value, b: right.value }, { replace: true })}
+            onChange={(value) => value && setParams({ ...origin, scope, a: value, b: right.value }, { replace: true })}
             searchable
             allowDeselect={false}
           />
@@ -56,7 +61,7 @@ export function V2Compare() {
             label={scope === 'personal' ? 'Второй спортсмен' : 'Вторая команда'}
             data={others}
             value={right.value}
-            onChange={(value) => value && setParams({ scope, a: left.value, b: value }, { replace: true })}
+            onChange={(value) => value && setParams({ ...origin, scope, a: left.value, b: value }, { replace: true })}
             searchable
             allowDeselect={false}
           />
@@ -84,7 +89,6 @@ export function V2Compare() {
           )}
         </>
       )}
-      <Link to={'/live/t/' + tournament.id + '/matrix'}>К матрице</Link>
     </Stack>
   )
 }

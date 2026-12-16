@@ -17,6 +17,8 @@ export function V2Team() {
   const entry = entries.find((item) => item.id === entryId)
   const scopes = boards(format, results).map(({ value }) => value)
   const memberId = params.get('member') ?? undefined
+  const origin = params.get('from')
+  const from = origin === 'matrix' || origin === 'about' || origin === 'feed' ? origin : undefined
   const scope = !memberId ? 'team' : params.get('junior') === '1' ? 'junior' : 'personal'
   const { rows, started, weighed } = standings(data, scope)
   const row = scopes.includes(scope)
@@ -34,7 +36,7 @@ export function V2Team() {
   const solo = results.engine === 'individual' && isSoloEntry(entry)
   const members = (entry.roster ?? []).filter((m) => m.role === 'athlete')
   const title = row?.name ?? (solo ? members[0]?.full_name_snapshot : null) ?? entryTeamName(entry)
-  const compare = new URLSearchParams({ scope, a: memberId ?? entry.id })
+  const compare = new URLSearchParams({ scope, a: memberId ?? entry.id, ...(from ? { from } : {}) })
   const summedTour = scope === 'team' && results.engine === 'individual'
   const rounds = row?.tours.filter((round) => weighed.has(round.tour)) ?? []
 
@@ -43,13 +45,13 @@ export function V2Team() {
       <Stack gap="xs">
         <Title order={2} size="h3">{title}</Title>
         {scope === 'junior' && <Text size="sm">Юниорский зачёт</Text>}
-        {memberId && !solo && <Link to={detailLink(tournament.id, entry.id)}>{entryTeamName(entry)}</Link>}
+        {memberId && !solo && <Link to={detailLink(tournament.id, entry.id, null, false, from)}>{entryTeamName(entry)}</Link>}
         {!memberId && members.length > 0 && (
           <Group gap="sm">
             {members.map((m) => {
               const juniorOnly = !scopes.includes('personal') && scopes.includes('junior') && m.is_junior
               return scopes.includes('personal') || juniorOnly ? (
-                <Link key={m.id} to={detailLink(tournament.id, entry.id, m.id, juniorOnly)}>
+                <Link key={m.id} to={detailLink(tournament.id, entry.id, m.id, juniorOnly, from)}>
                   {m.full_name_snapshot}
                 </Link>
               ) : <Text key={m.id}>{m.full_name_snapshot}</Text>

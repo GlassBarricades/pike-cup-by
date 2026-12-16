@@ -16,20 +16,22 @@ const sections = [
 
 export function V2SectionNav() {
   const { tournament } = useV2Tournament()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const base = '/live/t/' + tournament.id
   const section = pathname.slice(base.length + 1).split('/')[0]
+  const origin = new URLSearchParams(search).get('from')
+  const activeSection = section === 'teams' ? 'about'
+    : section === 'team' || section === 'compare'
+      ? (origin === 'matrix' || origin === 'about' || origin === 'feed' ? origin : 'table')
+      : section
   return (
     <nav className="pc-results-nav" aria-label="Разделы турнира">
       {sections.map(([key, label]) => {
-        const secondary =
-          (key === 'table' && ['teams', 'team', 'compare'].includes(section)) ||
-          (key === 'about' && section === 'map')
         return (
           <NavLink
             key={key}
             to={base + '/' + key}
-            className={({ isActive }) => isActive || secondary ? 'is-selected' : undefined}
+            className={() => key === activeSection || (key === 'about' && section === 'map') ? 'is-selected' : undefined}
           >
             {label}
           </NavLink>

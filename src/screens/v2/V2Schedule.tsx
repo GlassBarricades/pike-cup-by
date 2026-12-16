@@ -33,9 +33,9 @@ export function V2Schedule() {
   return (
     <Stack gap="lg">
       <Group>
-        <Link to={base + '/teams'}>Участники и составы</Link>
-        {hasMap(tournament) && <Link to={base + '/map'}>Карта площадки</Link>}
-        <Link to="#rules">Регламент</Link>
+        <Link className="pc-results-action" to={base + '/teams'}>Участники и составы</Link>
+        {hasMap(tournament) && <Link className="pc-results-action" to={base + '/map'}>Карта площадки</Link>}
+        <Link className="pc-results-action" to="#rules">Регламент</Link>
       </Group>
       <section id="schedule">
         <Title order={2} size="h3">Расписание</Title>
