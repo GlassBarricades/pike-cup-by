@@ -42,6 +42,10 @@ export function BottomTabBar() {
                             gap: 4,
                             minHeight: 56,
                             minWidth: 0,
+                            // Only one destination occupies the right half: its tap area still
+                            // matches either regular tab on the left.
+                            width: judgeMode && to === '/people' ? '50%' : '100%',
+                            justifySelf: 'center',
                             paddingInline: 2,
                             textAlign: 'center',
                             color: active ? 'var(--pc-text)' : 'var(--pc-muted)',
@@ -53,8 +57,22 @@ export function BottomTabBar() {
                             position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
                             width: 30, height: 3, borderRadius: '0 0 2px 2px', backgroundColor: 'var(--pc-signal)',
                         }} />}
-                        <Icon aria-hidden="true" size={marked ? 24 : 22} stroke={active || marked ? 2.15 : 1.75} color={marked ? 'var(--pc-signal)' : undefined} />
-                        <Text size="xs" fw={active || marked ? 700 : 500} className="pc-display" style={{ fontSize: judgeMode ? 11 : 13, letterSpacing: judgeMode ? 0 : undefined, lineHeight: 1.15 }}>
+                        {marked ? (
+                            <>
+                                <Box aria-hidden="true" h={22} />
+                                <Box component="span" data-raised-console="" aria-hidden="true" style={{
+                                    position: 'absolute', top: -13, left: '50%', transform: 'translateX(-50%)',
+                                    width: 48, height: 48, boxSizing: 'border-box', borderRadius: '50%',
+                                    display: 'grid', placeItems: 'center',
+                                    backgroundColor: 'var(--pc-signal)',
+                                    color: '#18100c',
+                                    border: '3px solid var(--pc-panel)',
+                                }}>
+                                    <Icon size={24} stroke={2.15} />
+                                </Box>
+                            </>
+                        ) : <Icon aria-hidden="true" size={22} stroke={active ? 2.15 : 1.75} />}
+                        <Text size="xs" fw={active || marked ? 700 : 500} className="pc-display" style={{ fontSize: judgeMode ? 'clamp(10px, 2.8vw, 11px)' : 13, letterSpacing: judgeMode ? 0 : undefined, lineHeight: 1.15 }}>
                             {label}
                         </Text>
                     </UnstyledButton>
