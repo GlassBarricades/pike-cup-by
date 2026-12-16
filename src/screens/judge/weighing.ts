@@ -1,4 +1,4 @@
-import { isAthleteCatch, type TournamentFormat } from '../../features/tournament/formats'
+import { countedSpecies, isAthleteCatch, type TournamentFormat } from '../../features/tournament/formats'
 import { physicalZone } from '../../features/tournament/schedule'
 import { slipSector } from '../../features/tournament/slips'
 import {
@@ -110,6 +110,15 @@ export function miniWeight(subject: Subject, mini: MiniTour, catches: CatchRow[]
   return catches.reduce((sum, row) =>
     row.entry_id === subject.entryId && (!subject.memberId || row.roster_member_id === subject.memberId)
       && row.mini_tour_id === mini.id ? sum + row.weight_grams : sum, 0)
+}
+
+// Standard events record weight alone. Only ask for a species if the
+// scoring engine would otherwise drop the catch; a sole option is automatic.
+export function scoringSpeciesOptions(format: TournamentFormat) {
+  const allowed = countedSpecies(format)
+  if (!allowed?.length) return null
+  const options = format.catch.species.list
+  return options.length ? options : allowed
 }
 
 // Never default to the first of several species, or carry a previous fish into a new entry.

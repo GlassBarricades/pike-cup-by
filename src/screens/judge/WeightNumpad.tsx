@@ -106,11 +106,6 @@ export function WeightNumpad({
             ))}
           </div>
         )}
-        {species?.length === 1 && <Text size="sm">Вид рыбы: {fish}</Text>}
-        {species?.length === 0 && (
-          <Text role="alert" c="red" size="sm">В регламенте не указаны виды рыб. Обратитесь в штаб.</Text>
-        )}
-
         <div>
           <div className="pc-judge-weight-display pc-tabular" aria-live="polite">
             {value.toLocaleString('ru-RU')} <small>г</small>

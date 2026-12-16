@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { BOOR_INDIVIDUAL_TEAM_FORMAT, PIKECUP_FORMAT } from '../../features/tournament/formats'
+import { BOOR_INDIVIDUAL_TEAM_FORMAT, PIKECUP_FORMAT, scoringCatches } from '../../features/tournament/formats'
 import type { AthleteDraw, CatchRow, MiniTour, TournamentEntry, ZoneCode } from '../../features/tournament/types'
 import {
-  describeCatch, matchesSearch, matchingNewCatch, miniWeight, selectedSpecies,
+  describeCatch, matchesSearch, matchingNewCatch, miniWeight, scoringSpeciesOptions, selectedSpecies,
   subjectsForMini, zoneJournal, type WeighInput,
 } from './weighing'
 
@@ -63,13 +63,34 @@ describe('judge board', () => {
     expect(hidden.sector).toBeNull()
     expect(matchesSearch(hidden, '12')).toBe(false)
   })
-  it('requires an explicit valid species for multiple choices and never guesses from stale data', () => {
-    const options = ['Окунь', 'Щука']
-    expect(selectedSpecies(options, null)).toBeNull()
-    expect(selectedSpecies(options, 'Судак')).toBeNull()
-    expect(selectedSpecies(options, 'Щука')).toBe('Щука')
-    expect(selectedSpecies(null, 'Щука')).toBeNull()
-    expect(selectedSpecies(['Окунь'], null)).toBe('Окунь')
+  it('records weight alone for both default formats, with no synthetic species', () => {
+    for (const format of [PIKECUP_FORMAT, BOOR_INDIVIDUAL_TEAM_FORMAT]) {
+      const options = scoringSpeciesOptions(format)
+      expect(options).toBeNull()
+      const species = selectedSpecies(options, 'Щука')
+      expect(species).toBeNull()
+      expect(scoringCatches(format, [{ ...row, species }])).toHaveLength(1)
+    }
+  })
+  it('uses the single valid species without an extra step and skips empty lists', () => {
+    const format = structuredClone(PIKECUP_FORMAT)
+    format.catch.species = { enabled: true, list: [], counted: [] }
+    expect(scoringSpeciesOptions(format)).toBeNull()
+    format.catch.species.list = ['Щука']
+    const species = selectedSpecies(scoringSpeciesOptions(format), null)
+    expect(species).toBe('Щука')
+    expect(scoringCatches(format, [{ ...row, species }])).toHaveLength(1)
+  })
+  it('only asks for species where a missing value would drop the result from scoring', () => {
+    const format = structuredClone(PIKECUP_FORMAT)
+    for (const counted of [[], ['Щука']]) {
+      format.catch.species = { enabled: true, list: ['Щука', 'Окунь'], counted }
+      const options = scoringSpeciesOptions(format)
+      expect(selectedSpecies(options, null)).toBeNull()
+      expect(selectedSpecies(options, 'Судак')).toBeNull()
+      expect(selectedSpecies(options, 'Щука')).toBe('Щука')
+      expect(scoringCatches(format, [{ ...row, species: null }])).toHaveLength(0)
+    }
   })
   it('ties the confirmation to the original recipient, grams, fish and mini-tour', () => {
     expect(describeCatch(target)).toBe('Иван · 840 г · Щука · I тур · МТ 1')

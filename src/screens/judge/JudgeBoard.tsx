@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageTournament } from '../../features/auth/permissions'
 import { isZoneWeighingCompleted, setZoneWeighingCompleted } from '../../features/tournament/api'
-import { getFormat, isAthleteCatch, speciesEnabled, tourNumbers, zoneCodes } from '../../features/tournament/formats'
+import { getFormat, isAthleteCatch, tourNumbers, zoneCodes } from '../../features/tournament/formats'
 import {
   tournamentKeys, useAthleteDraws, useCatches, useEntries, useMiniTours, useRefreshTournament,
   useSegments, useTournament, useZoneJudges,
@@ -24,7 +24,7 @@ import { WeightNumpad } from './WeightNumpad'
 import { useWeighing } from './useWeighing'
 import {
   describeCatch, grams, matchesSearch, miniTitle, miniWeight, subjectDetail, subjectsForMini,
-  tourTitle, zoneJournal, type ZoneData,
+  scoringSpeciesOptions, tourTitle, zoneJournal, type ZoneData,
 } from './weighing'
 
 type Props = {
@@ -300,7 +300,7 @@ export function JudgeBoard({ tournament, assignedZone, options, pickTournament }
         <WeightNumpad
           target={editing}
           recordedGrams={miniWeight(editing.subject, editing.mini, catches)}
-          species={speciesEnabled(format) ? format.catch.species.list : null}
+          species={scoringSpeciesOptions(format)}
           minFishWeight={format.catch.minFishWeightG}
           changedSlot={!editing.manual && current?.id !== editing.mini.id}
           blockedReason={blockedReason ?? (!validEdit ? 'Назначение изменилось. Откройте список заново.' : null)}
