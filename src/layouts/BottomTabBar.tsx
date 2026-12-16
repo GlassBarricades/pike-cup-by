@@ -1,19 +1,19 @@
 import { Box, Text, UnstyledButton } from '@mantine/core'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
-import { getNavItems, isNavActive } from './navItems'
+import { getMobileNavItems, isNavActive } from './navItems'
 
 export function BottomTabBar() {
     const { pathname } = useLocation()
-    const { role, user } = useAuth()
-    const items = getNavItems(role, Boolean(user))
+    const { role } = useAuth()
+    const items = getMobileNavItems(role)
 
     return (
         <Box
             component="nav" aria-label="Основная навигация"
             style={{
                 display: 'grid',
-                gridTemplateColumns: `repeat(${items.length}, 1fr)`,
+                gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
                 height: '100%',
                 borderTop: '1px solid var(--pc-line)',
                 background: 'var(--pc-panel)',
@@ -36,6 +36,9 @@ export function BottomTabBar() {
                             justifyContent: 'center',
                             gap: 2,
                             minHeight: 56,
+                            minWidth: 0,
+                            paddingInline: 2,
+                            textAlign: 'center',
                             color: marked ? '#fff' : active ? 'var(--pc-text)' : 'var(--pc-muted)',
                             background: marked
                                 ? 'var(--pc-signal)'
@@ -45,7 +48,7 @@ export function BottomTabBar() {
                         }}
                     >
                         <Icon size={22} stroke={active || marked ? 2 : 1.75} />
-                        <Text size="xs" fw={active || marked ? 700 : 500} className="pc-display" style={{ fontSize: items.length > 4 ? 11 : 13 }}>
+                        <Text size="xs" fw={active || marked ? 700 : 500} className="pc-display" style={{ fontSize: items.length > 3 ? 11 : 13, lineHeight: 1.15, overflowWrap: 'anywhere' }}>
                             {label}
                         </Text>
                     </UnstyledButton>

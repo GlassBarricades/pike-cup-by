@@ -127,8 +127,8 @@ function StaffChrome() {
         </Group>
       </AppShell.Header>
 
-      <AppShell.Navbar p="md">
-        <Stack gap="md" h="100%">
+      <AppShell.Navbar p="md" style={{ overflowY: 'auto' }}>
+        <Stack gap="md" mih="100%">
           <div>
             <Text size="xs" c="dimmed" mb={4}>
               {role ? roleLabel[role] : '—'}

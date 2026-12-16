@@ -1,5 +1,5 @@
-import { Box, Button, FocusTrap, Modal, Stack, Text } from '@mantine/core'
-import { useMediaQuery } from '@mantine/hooks'
+import { Box, Button, Checkbox, FocusTrap, Modal, Stack, Text } from '@mantine/core'
+import { useLocalStorage, useMediaQuery } from '@mantine/hooks'
 import {
   IconDeviceMobilePlus,
   IconDotsCircleHorizontal,
@@ -10,6 +10,8 @@ import {
   IconSquarePlus,
 } from '@tabler/icons-react'
 import { useState } from 'react'
+
+const INSTALL_GUIDE_DISMISSED_KEY = 'install-guide-dismissed'
 
 const androidInstallSteps = [
   { label: 'Откройте меню рядом с адресной строкой', Icon: IconDotsVertical },
@@ -29,22 +31,58 @@ const iosInstallSteps = [
 
 export function InstallAppGuide() {
   const [opened, setOpened] = useState(false)
+  const [dismissed, setDismissed] = useLocalStorage({
+    key: INSTALL_GUIDE_DISMISSED_KEY,
+    defaultValue: false,
+    getInitialValueInEffect: false,
+  })
   const { userAgent, standalone } = navigator as Navigator & { standalone?: boolean }
   const isAndroid = /Android/i.test(userAgent)
-  const isIOS = /iPhone|iPad/i.test(userAgent)
+  const isIOS = /iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1)
   const isStandalone = useMediaQuery('(display-mode: standalone)', false, {
     getInitialValueInEffect: false,
   })
 
-  if ((!isAndroid && !isIOS) || isStandalone || (isIOS && standalone)) return null
+  if ((!isAndroid && !isIOS) || isStandalone || standalone || (dismissed && !opened)) return null
 
   const close = () => setOpened(false)
+  const optOut = (
+    <Checkbox
+      label="Больше не показывать"
+      checked={dismissed}
+      onChange={(event) => setDismissed(event.currentTarget.checked)}
+      styles={{ label: { cursor: 'pointer', lineHeight: 1.4 }, input: { cursor: 'pointer' } }}
+    />
+  )
 
   return (
     <>
-      <Button variant="subtle" color="gray" onClick={() => setOpened(true)}>
-        Как добавить сайт на экран телефона
-      </Button>
+      <Stack
+        component="aside"
+        aria-label="Установка на телефон"
+        gap="xs"
+        p="sm"
+        style={{ border: '1px solid var(--pc-line)', borderRadius: 'var(--pc-radius)', background: 'var(--pc-panel)' }}
+      >
+        <Text size="sm" fw={700}>Рыбспорт РБ на телефоне</Text>
+        <Text size="sm">
+          {isIOS
+            ? 'В Safari нажмите «Поделиться» → «Добавить на экран Домой».'
+            : 'В меню браузера выберите «Добавить на главный экран» → «Установить».'}
+        </Text>
+        <Button
+          variant="default"
+          mih={44}
+          h="auto"
+          py="xs"
+          styles={{ label: { whiteSpace: 'normal', lineHeight: 1.3, height: 'auto' } }}
+          aria-haspopup="dialog"
+          onClick={() => setOpened(true)}
+        >
+          Как установить
+        </Button>
+        {optOut}
+      </Stack>
       <Modal
         opened={opened}
         onClose={close}
@@ -58,7 +96,7 @@ export function InstallAppGuide() {
       >
         <FocusTrap.InitialFocus />
         <Stack gap="md">
-          <Text>Если ссылка открылась в мессенджере, откройте сайт в Google Chrome или другом браузере.</Text>
+          <Text>Если ссылка открылась в мессенджере, откройте сайт в {isIOS ? 'Safari' : 'Chrome'}.</Text>
           <Stack component="ol" role="list" gap="xs" m={0} p={0} style={{ listStyle: 'none' }}>
             {(isAndroid ? androidInstallSteps : iosInstallSteps).map(({ label, Icon }, index) => (
               <Box
@@ -89,6 +127,7 @@ export function InstallAppGuide() {
               Если есть переключатель «Открывать как веб-приложение», включите его перед добавлением.
             </Text>
           )}
+          {optOut}
           <Button color="signal" size="md" onClick={close}>
             Понятно
           </Button>

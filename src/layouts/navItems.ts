@@ -22,6 +22,11 @@ export function getNavItems(role?: AppRole | null, signedIn = Boolean(role)): Na
     return items
 }
 
+// Profile is already reachable from the mobile header.
+export function getMobileNavItems(role?: AppRole | null): NavItem[] {
+    return getNavItems(role, false)
+}
+
 export function isNavActive(pathname: string, to: string) {
     const matches = (base: string) => pathname === base || pathname.startsWith(base + '/')
     if (to === '/') return pathname === '/'
