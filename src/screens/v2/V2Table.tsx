@@ -11,7 +11,6 @@ export function V2Table() {
   const data = useV2Tournament()
   const { tournament, results } = data
   const format = getFormat(tournament)
-  const base = '/live/t/' + tournament.id
   const options = boards(format, results)
   const [params, setParams] = useSearchParams()
   const scope = options.find((s) => s.value === params.get('scope'))?.value ?? options[0]?.value
