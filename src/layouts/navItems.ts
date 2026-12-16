@@ -1,4 +1,4 @@
-import { IconDeviceGamepad2, IconHome, IconTrophy, IconUserCircle, IconUsersGroup, type Icon } from '@tabler/icons-react'
+import { IconScaleOutline, IconHome, IconTrophy, IconUserCircle, IconUsersGroup, type Icon } from '@tabler/icons-react'
 import type { AppRole } from '../features/auth/types'
 
 export type NavItem = {
@@ -17,7 +17,7 @@ export function getNavItems(role?: AppRole | null, signedIn = Boolean(role)): Na
     ]
     if (signedIn) items.push({ to: '/profile', label: 'Профиль', icon: IconUserCircle })
     if (role === 'judge') {
-        return [{ to: '/staff/console', label: 'Пульт', icon: IconDeviceGamepad2, accent: true }, ...items]
+        return [{ to: '/staff/console', label: 'Пульт', icon: IconScaleOutline, accent: true }, ...items]
     }
     return items
 }

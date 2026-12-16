@@ -15,7 +15,7 @@ export function JudgeLayout() {
                 }}
             >
                 <Group justify="space-between" mb="sm">
-                    <BrandMark size="sm" link={false} />
+                    <BrandMark size="sm" />
                     <Group gap="sm">
                         <Anchor component={Link} to="/staff" size="sm" c="dimmed">
                             Штаб

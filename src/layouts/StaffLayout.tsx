@@ -14,7 +14,7 @@ import {
 import { useDisclosure, useMediaQuery } from '@mantine/hooks'
 import {
   IconClipboardList,
-  IconDeviceGamepad2,
+  IconScaleOutline,
   IconFishHook,
   IconHome,
   IconListDetails,
@@ -47,7 +47,7 @@ const staffNav: NavItem[] = [
   { to: '/staff/presets', label: 'Пресеты форматов', icon: IconListDetails, orgOnly: true },
   { to: '/staff/draw', label: 'Жеребьёвка', icon: IconUsers, orgOnly: true },
   { to: '/staff/catches', label: 'Журнал', icon: IconFishHook, orgOnly: true },
-  { to: '/staff/console', label: 'Пульт судьи', icon: IconDeviceGamepad2 },
+  { to: '/staff/console', label: 'Пульт судьи', icon: IconScaleOutline },
 ]
 
 function navActive(pathname: string, to: string) {
@@ -87,7 +87,7 @@ function StaffChrome() {
       }}
       padding="md"
       styles={{
-        main: { minHeight: '100dvh', background: 'var(--pc-bg)', paddingBottom: showJudgeShortcut ? 64 : undefined },
+        main: { minHeight: '100dvh', background: 'var(--pc-bg)', paddingBottom: showJudgeShortcut ? 76 : undefined },
         header: {
           background: 'var(--pc-bg)',
           borderBottom: '1px solid var(--pc-line)',

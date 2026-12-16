@@ -27,8 +27,8 @@ export function PublicLayout() {
           minHeight: '100dvh',
           background: 'var(--pc-bg)',
           paddingBottom: isDesktop
-            ? role === 'judge' ? 64 : undefined
-            : `calc(var(--app-shell-footer-offset, 0px) + env(safe-area-inset-bottom) + ${role === 'judge' ? 64 : 0}px)`,
+            ? role === 'judge' ? 76 : undefined
+            : `calc(var(--app-shell-footer-offset, 0px) + env(safe-area-inset-bottom) + ${role === 'judge' ? 76 : 0}px)`,
         },
         header: {
           background: 'var(--pc-bg)',
