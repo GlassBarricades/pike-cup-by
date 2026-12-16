@@ -1,10 +1,10 @@
-import { Stack, Text } from '@mantine/core'
+import { Button, Stack, Text } from '@mantine/core'
 import { useTournamentRules } from '../../features/tournament/hooks'
 import type { Tournament } from '../../features/tournament/types'
 import { Panel } from '../../ui'
 
 export function RulesTab({ tournament }: { tournament: Tournament }) {
-  const { data: rulesContent = '', isLoading } = useTournamentRules(tournament.id)
+  const { data: rulesContent = '', isLoading, isError, isFetching, refetch } = useTournamentRules(tournament.id)
   const blocks = rulesContent.split('\n').filter((line) => line.trim().length > 0)
 
   return (
@@ -16,15 +16,19 @@ export function RulesTab({ tournament }: { tournament: Tournament }) {
       </Text>
       <Panel>
         <Stack gap="xs">
+          {isError && (
+            <Stack align="flex-start" gap="xs">
+              <Text role="alert" size="sm">Не удалось загрузить регламент.</Text>
+              <Button size="xs" variant="light" onClick={() => void refetch()} loading={isFetching}>Повторить</Button>
+            </Stack>
+          )}
           {isLoading ? (
+            <Text c="dimmed" size="sm" role="status">Загрузка регламента…</Text>
+          ) : blocks.length === 0 ? (!isError && (
             <Text c="dimmed" size="sm">
-              Загрузка регламента…
+              Регламент пока не опубликован
             </Text>
-          ) : blocks.length === 0 ? (
-            <Text c="dimmed" size="sm">
-              Регламент пока пуст
-            </Text>
-          ) : (
+          )) : (
             blocks.map((line, index) => {
               const trimmed = line.trim()
               if (trimmed.startsWith('# ')) {

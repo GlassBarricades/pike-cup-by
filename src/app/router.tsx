@@ -12,10 +12,6 @@ import { AdminLayout } from '../layouts/AdminLayout'
 import { JudgeLayout } from '../layouts/JudgeLayout'
 
 import { HomeScreen } from '../screens/public/HomeScreen'
-import { EventScreen } from '../screens/public/EventScreen'
-import { TeamLiveScreen } from '../screens/public/TeamLiveScreen'
-import { LeaderboardScreen } from '../screens/public/LeaderboardScreen'
-import { RulesScreen } from '../screens/public/RulesScreen'
 import { ArchiveScreen } from '../screens/public/ArchiveScreen'
 import { LeaguesHubScreen } from '../screens/public/LeaguesHubScreen'
 import { LeagueDetailScreen } from '../screens/public/LeagueDetailScreen'
@@ -31,10 +27,9 @@ import { ProfileScreen } from '../screens/public/ProfileScreen'
 import { LoginScreen } from '../screens/public/LoginScreen'
 import { RegisterScreen } from '../screens/public/RegisterScreen'
 import {
-  RedirectLegacyResults,
-  RedirectResultsToCurrent,
+  RedirectLegacyTournament,
   RedirectToCurrent,
-  RedirectToTab,
+  SpectatorTournamentIndex,
 } from '../screens/public/Redirects'
 
 import { V2Archive } from '../screens/v2/V2Archive'
@@ -44,9 +39,7 @@ import { V2Fame } from '../screens/v2/V2Fame'
 import { V2Feed } from '../screens/v2/V2Feed'
 import { V2Map } from '../screens/v2/V2Map'
 import { V2Matrix } from '../screens/v2/V2Matrix'
-import { V2Now } from '../screens/v2/V2Now'
 import { V2Pair } from '../screens/v2/V2Pair'
-import { V2Review } from '../screens/v2/V2Review'
 import { V2Schedule } from '../screens/v2/V2Schedule'
 import { V2Home, V2Shell } from '../screens/v2/V2Shell'
 import { V2Table } from '../screens/v2/V2Table'
@@ -78,7 +71,7 @@ export const router = createBrowserRouter([
     element: <PublicLayout />,
     children: [
       { index: true, element: <HomeScreen /> },
-      { path: 'v2', element: <Navigate to="/live" replace /> },
+      { path: 'v2', element: <RedirectLegacyV2 /> },
       { path: 'v2/*', element: <RedirectLegacyV2 /> },
       { path: 'people', element: <PeopleHubScreen /> },
       {
@@ -101,23 +94,17 @@ export const router = createBrowserRouter([
       { path: 'leagues/:slug', element: <LeagueDetailScreen /> },
       { path: 'festivals', element: <FestivalsScreen /> },
       { path: 'tournament', element: <ArchiveScreen /> },
-      { path: 'tournament/rules', element: <RedirectToCurrent suffix="?tab=rules" /> },
-      { path: 'tournament/schedule', element: <RedirectToCurrent suffix="?tab=schedule" /> },
-      { path: 'tournament/teams', element: <RedirectToCurrent suffix="?tab=teams" /> },
-      { path: 'tournament/:tournamentId', element: <EventScreen /> },
-      { path: 'tournament/:tournamentId/team/:entryId', element: <TeamLiveScreen /> },
-      { path: 'tournament/:tournamentId/results', element: <LeaderboardScreen /> },
-      { path: 'tournament/:tournamentId/rules', element: <RulesScreen /> },
-      {
-        path: 'tournament/:tournamentId/schedule',
-        element: <RedirectToTab tab="schedule" />,
-      },
-      {
-        path: 'tournament/:tournamentId/teams',
-        element: <RedirectToTab tab="teams" />,
-      },
-      { path: 'results', element: <RedirectResultsToCurrent /> },
-      { path: 'results/:tournamentId', element: <RedirectLegacyResults /> },
+      { path: 'tournament/rules', element: <RedirectToCurrent section="rules" /> },
+      { path: 'tournament/schedule', element: <RedirectToCurrent section="schedule" /> },
+      { path: 'tournament/teams', element: <RedirectToCurrent section="teams" /> },
+      { path: 'tournament/:tournamentId', element: <RedirectLegacyTournament /> },
+      { path: 'tournament/:tournamentId/team/:entryId', element: <RedirectLegacyTournament /> },
+      { path: 'tournament/:tournamentId/results', element: <RedirectLegacyTournament section="results" /> },
+      { path: 'tournament/:tournamentId/rules', element: <RedirectLegacyTournament section="rules" /> },
+      { path: 'tournament/:tournamentId/schedule', element: <RedirectLegacyTournament section="schedule" /> },
+      { path: 'tournament/:tournamentId/teams', element: <RedirectLegacyTournament section="teams" /> },
+      { path: 'results', element: <RedirectToCurrent section="results" /> },
+      { path: 'results/:tournamentId', element: <RedirectLegacyTournament section="results" /> },
       {
         path: 'profile',
         element: (
@@ -143,17 +130,18 @@ export const router = createBrowserRouter([
               {
                 element: <V2TournamentFrame />,
                 children: [
-                  { index: true, element: <Navigate to="feed" replace /> },
+                  { index: true, element: <SpectatorTournamentIndex /> },
                   { path: 'feed', element: <V2Feed /> },
-                  { path: 'now', element: <V2Now /> },
+                  { path: 'now', element: <RedirectLegacyTournament section="now" /> },
                   { path: 'map', element: <V2Map /> },
                   { path: 'table', element: <V2Table /> },
                   { path: 'matrix', element: <V2Matrix /> },
-                  { path: 'schedule', element: <V2Schedule /> },
+                  { path: 'about', element: <V2Schedule /> },
+                  { path: 'schedule', element: <RedirectLegacyTournament section="schedule" /> },
                   { path: 'teams', element: <V2Teams /> },
                   { path: 'team/:entryId', element: <V2Team /> },
                   { path: 'compare', element: <V2Compare /> },
-                  { path: 'review', element: <V2Review /> },
+                  { path: 'review', element: <RedirectLegacyTournament section="review" /> },
                 ],
               },
             ],

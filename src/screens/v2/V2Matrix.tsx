@@ -1,247 +1,141 @@
-import { useMemo, useState, type CSSProperties } from 'react'
-import { Button, Group, SegmentedControl, Text } from '@mantine/core'
+import { useState } from 'react'
+import { Button, Group, SegmentedControl, Stack, Text, TextInput } from '@mantine/core'
 import { Link } from 'react-router-dom'
 import {
   getFormat,
   hasIndividualStandings,
-  hasJuniorStandings,
   hasTeamStandings,
+  zoneCodes,
+  zoneLabel,
 } from '../../features/tournament/formats'
 import { formatPlace } from '../../features/tournament/scoring'
 import { slotTitle } from '../../features/tournament/schedule'
-import { gramsLabel, type MatrixCell, type MatrixRow } from '../../features/tournament/spectator'
-import type { ZoneCode } from '../../features/tournament/types'
+import { gramsLabel, type MatrixCell } from '../../features/tournament/spectator'
 import { useV2Tournament } from './context'
-
-type Scope = 'personal' | 'team'
-type JuniorFilter = 'open' | 'juniors' | 'all'
-type ZoneFilter = 'all' | ZoneCode
-
-function rowMatchesZone(
-  row: MatrixRow,
-  zone: ZoneCode,
-  slots: { tour: number; mini: number }[],
-  clock: { tour: number; mini: number } | null,
-): boolean {
-  if (clock) {
-    const index = slots.findIndex((s) => s.tour === clock.tour && s.mini === clock.mini)
-    if (index >= 0) return row.cells[index]?.zone === zone
-  }
-  return row.cells.some((cell) => cell.zone === zone)
-}
+import { useV2Race } from './useV2Race'
+import { detailLink, matchesName } from './standings'
 
 export function V2Matrix() {
-  const { tournament, story } = useV2Tournament()
+  const { tournament, results } = useV2Tournament()
+  const race = useV2Race()
   const format = getFormat(tournament)
-  const personalBoard = hasIndividualStandings(format)
-  const teamBoard = hasTeamStandings(format)
-  const juniorsBoard = hasJuniorStandings(format)
-  const [mode, setMode] = useState<'weight' | 'place'>('weight')
-  const [scope, setScope] = useState<Scope>(personalBoard ? 'personal' : 'team')
-  const hasJuniors = juniorsBoard || story.matrix.some((row) => row.junior)
-  const [juniorFilter, setJuniorFilter] = useState<JuniorFilter>('all')
-  const [zoneFilter, setZoneFilter] = useState<ZoneFilter>('all')
-  const clock = story.clock
-
-  const rows = useMemo(() => {
-    let source: MatrixRow[] =
-      personalBoard && scope === 'team' ? story.matrixTeams : story.matrix
-    if (personalBoard && scope === 'personal' && hasJuniors && juniorFilter !== 'all') {
-      source =
-        juniorFilter === 'juniors'
-          ? source.filter((row) => row.junior)
-          : source.filter((row) => !row.junior)
-    }
-    if (zoneFilter === 'all') return source
-    return source.filter((row) => rowMatchesZone(row, zoneFilter, story.slots, clock))
-  }, [
-    personalBoard,
-    scope,
-    story.matrix,
-    story.matrixTeams,
-    story.slots,
-    hasJuniors,
-    juniorFilter,
-    zoneFilter,
-    clock,
-  ])
-
-  const maxWeight = Math.max(1, ...rows.flatMap((row) => row.cells.map((cell) => cell.grams ?? 0)))
-  const worstPlace = Math.max(1, ...rows.flatMap((row) => row.cells.map((cell) => cell.place ?? 0)))
-  const nameHeader = !personalBoard || scope === 'team' ? 'Команда' : 'Спортсмен'
+  const personal = results.engine === 'individual' && hasIndividualStandings(format)
+  const teams = hasTeamStandings(format)
+  const [mode, setMode] = useState('weight')
+  const [selected, setSelected] = useState(teams ? 'team' : 'personal')
+  const scope = !personal || (teams && selected === 'team') ? 'team' : 'personal'
+  const source = scope === 'team' ? race.matrixTeams : race.matrix
+  const hasJuniors = scope === 'personal' && source.some((row) => row.junior)
+  const [juniors, setJuniors] = useState(false)
+  const [query, setQuery] = useState('')
+  const [selectedZone, setZone] = useState('')
+  const zones = zoneCodes(format).filter((code) => source.some((row) => row.startZone === code))
+  const zone = zones.length > 1 && zones.includes(selectedZone) ? selectedZone : ''
+  const rows = source.filter((row) =>
+    (!zone || row.startZone === zone) && (!hasJuniors || !juniors || row.junior)
+    && matchesName(query, row.teamName, ...row.rosterNames),
+  )
+  const maxWeight = Math.max(1, ...source.flatMap((row) => row.cells.map((cell) => cell.grams ?? 0)))
+  const worstPlace = Math.max(1, ...source.flatMap((row) => row.cells.map((cell) => cell.place ?? 0)))
 
   return (
-    <div style={{ overflowX: 'auto' }}>
-      <Group gap={6} mb="sm" wrap="wrap">
-        {personalBoard && teamBoard && (
+    <Stack gap="sm">
+      <Group gap="xs" justify="space-between">
+        {personal && teams && (
           <SegmentedControl
-            size="xs"
+            aria-label="Зачёт"
             value={scope}
-            onChange={(v) => setScope(v as Scope)}
+            onChange={(v) => { setSelected(v); setZone('') }}
             data={[
+              { value: 'team', label: 'Команды' },
               { value: 'personal', label: 'Личный' },
-              { value: 'team', label: 'Командный' },
             ]}
           />
         )}
-        {personalBoard && scope === 'personal' && hasJuniors && (
-          <SegmentedControl
-            size="xs"
-            value={juniorFilter}
-            onChange={(v) => setJuniorFilter(v as JuniorFilter)}
-            data={[
-              { value: 'all', label: 'Все' },
-              { value: 'open', label: 'Open' },
-              { value: 'juniors', label: 'Юниоры' },
-            ]}
-          />
-        )}
-        {(
-          [
-            ['all', 'Все'],
-            ['A', 'A'],
-            ['B', 'B'],
-          ] as const
-        ).map(([value, label]) => (
-          <Button
-            key={value}
-            size="xs"
-            variant={zoneFilter === value ? 'filled' : 'default'}
-            color={value === 'A' ? 'zoneA' : value === 'B' ? 'zoneB' : undefined}
-            onClick={() => setZoneFilter(value)}
-          >
-            {label === 'Все' ? 'Все' : `Зона ${label}`}
-          </Button>
-        ))}
-        <Button size="xs" variant={mode === 'weight' ? 'filled' : 'default'} onClick={() => setMode('weight')}>
-          Цвет по весу
-        </Button>
-        <Button size="xs" variant={mode === 'place' ? 'filled' : 'default'} onClick={() => setMode('place')}>
-          Цвет по месту
-        </Button>
-        {personalBoard && (
-          <Button component={Link} to={`/live/t/${tournament.id}/compare`} size="xs" variant="light">
-            Сравнить
-          </Button>
+        {source.length > 1 && (
+          <Link to={'/live/t/' + tournament.id + '/compare?scope=' + scope}>Сравнить</Link>
         )}
       </Group>
-      <table style={{ borderCollapse: 'collapse', minWidth: 720, width: '100%' }}>
-        <thead>
-          <tr>
-            <th style={stickyHead}>{nameHeader}</th>
-            {story.slots.map((slot) => (
-              <th key={`${slot.tour}-${slot.mini}`} style={headCell}>
-                {slotTitle(slot).replace(' тур · ', ' · ')}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={1 + story.slots.length} style={{ ...bodyCell, textAlign: 'left' }}>
-                <Text size="sm" c="dimmed">
-                  {zoneFilter === 'all' ? 'Нет строк' : 'В этой зоне никого'}
-                </Text>
-              </td>
-            </tr>
-          ) : (
-            rows.map((row) => {
-              const label =
-                personalBoard && scope === 'personal'
-                  ? row.athleteName ?? row.rosterNames[0] ?? row.teamName
-                  : row.teamName
-              const key = row.rosterMemberId ?? row.entryId
-              return (
-                <tr key={key}>
-                  <td style={stickyCell}>
-                    <Link
-                      to={`/live/t/${tournament.id}/team/${row.entryId}`}
-                      style={{ color: 'inherit', fontWeight: 700, textDecoration: 'none' }}
-                    >
-                      {label}
-                      {row.junior ? (
-                        <Text span size="xs" c="teal" ml={6} fw={700}>
-                          Юн.
-                        </Text>
-                      ) : null}
-                    </Link>
-                    {personalBoard && scope === 'personal' && row.teamName ? (
-                      <Text size="xs" c="dimmed">
-                        {row.teamName}
-                      </Text>
-                    ) : null}
-                  </td>
-                  {row.cells.map((cell, index) => (
-                    <td
-                      key={index}
-                      style={{
-                        ...bodyCell,
-                        background: cellColor(cell, mode, maxWeight, worstPlace),
-                      }}
-                    >
-                      {cell.grams == null ? '—' : gramsLabel(cell.grams)}
-                      {cell.place != null ? (
-                        <Text size="xs" c="dimmed" style={{ display: 'block' }}>
-                          {formatPlace(cell.place)}
-                        </Text>
-                      ) : null}
-                    </td>
+      <TextInput type="search" aria-label="Поиск в матрице" placeholder="Команда или фамилия"
+        value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+      {(zones.length > 1 || hasJuniors) && (
+        <Group gap={6}>
+          {zones.length > 1 && (
+            <>
+              <Text size="sm">Стартовая зона</Text>
+              {['', ...zones].map((code) => (
+                <Button key={code} size="sm" variant={zone === code ? 'filled' : 'default'}
+                  aria-pressed={zone === code} onClick={() => setZone(code)}>
+                  {code ? zoneLabel(format, code) : 'Все'}
+                </Button>
+              ))}
+            </>
+          )}
+          {hasJuniors && (
+            <Button size="sm" variant={juniors ? 'filled' : 'default'} aria-pressed={juniors} onClick={() => setJuniors(!juniors)}>
+              Только юниоры
+            </Button>
+          )}
+        </Group>
+      )}
+      <SegmentedControl
+        aria-label="Цвет ячеек"
+        value={mode}
+        onChange={setMode}
+        data={[
+          { value: 'weight', label: 'Цвет по весу' },
+          { value: 'place', label: 'Цвет по месту' },
+        ]}
+      />
+      <Text size="sm" c="dimmed">
+        В ячейке вес за мини-тур и место после него. Прочерк означает, что взвешивания нет.
+      </Text>
+      {!race.slots.length ? <Text>Мини-туры ещё не опубликованы.</Text> :
+        !rows.length ? <Text role="status">{source.length ? 'Никого не нашли' : 'Список пока пуст'}</Text> : (
+          <div className="pc-matrix" tabIndex={0} role="region" aria-label="Матрица результатов, прокрутка по горизонтали">
+            <table aria-label="Результаты по мини-турам">
+              <thead>
+                <tr>
+                  <th scope="col">{scope === 'team' ? 'Команда' : 'Спортсмен'}</th>
+                  {race.slots.map((slot) => (
+                    <th scope="col" key={slot.tour + '-' + slot.mini}>
+                      {slotTitle(slot).replace(' тур · ', ' · ')}
+                    </th>
                   ))}
                 </tr>
-              )
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.rosterMemberId ?? row.entryId}>
+                    <th scope="row">
+                      <Link to={detailLink(tournament.id, row.entryId, row.rosterMemberId)}>
+                        {row.athleteName ?? row.teamName}
+                      </Link>
+                      {row.athleteName && <Text size="xs" c="dimmed">{row.teamName}{row.junior ? ' · юниор' : ''}</Text>}
+                    </th>
+                    {row.cells.map((cell, index) => (
+                      <td key={index} style={{ background: cellColor(cell, mode, maxWeight, worstPlace) }}>
+                        {cell.grams == null ? '—' : gramsLabel(cell.grams)}
+                        {cell.place != null && <Text size="xs">Место {formatPlace(cell.place)}</Text>}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+    </Stack>
   )
 }
 
-function cellColor(cell: MatrixCell, mode: 'weight' | 'place', maxWeight: number, worstPlace: number): string {
+function cellColor(cell: MatrixCell, mode: string, maxWeight: number, worstPlace: number): string {
   if (cell.grams == null) return 'transparent'
   if (mode === 'weight') {
-    const mix = Math.round(16 + (cell.grams / maxWeight) * 74)
-    return `color-mix(in srgb, var(--pc-signal) ${mix}%, var(--pc-panel))`
+    const mix = Math.round(6 + (cell.grams / maxWeight) * 44)
+    return 'color-mix(in srgb, var(--pc-signal) ' + mix + '%, var(--pc-panel))'
   }
   if (cell.place == null) return 'transparent'
-  const mix = Math.round(16 + (1 - (cell.place - 1) / Math.max(1, worstPlace - 1)) * 70)
-  return `color-mix(in srgb, var(--pc-zone-a) ${mix}%, var(--pc-panel))`
-}
-
-const stickyHead: CSSProperties = {
-  position: 'sticky',
-  left: 0,
-  zIndex: 2,
-  background: 'var(--pc-bg)',
-  textAlign: 'left',
-  padding: '6px 8px',
-  fontWeight: 600,
-  fontSize: 12,
-}
-
-const stickyCell: CSSProperties = {
-  position: 'sticky',
-  left: 0,
-  zIndex: 1,
-  background: 'var(--pc-panel)',
-  padding: '6px 8px',
-  borderBottom: '1px solid var(--pc-line)',
-  minWidth: 140,
-}
-
-const headCell: CSSProperties = {
-  padding: '6px 8px',
-  fontSize: 12,
-  fontWeight: 600,
-  textAlign: 'right',
-  whiteSpace: 'nowrap',
-}
-
-const bodyCell: CSSProperties = {
-  padding: '6px 8px',
-  textAlign: 'right',
-  borderBottom: '1px solid var(--pc-line)',
-  whiteSpace: 'nowrap',
-  fontVariantNumeric: 'tabular-nums',
+  const mix = Math.round(6 + (1 - (cell.place - 1) / Math.max(1, worstPlace - 1)) * 44)
+  return 'color-mix(in srgb, var(--pc-zone-a) ' + mix + '%, var(--pc-panel))'
 }

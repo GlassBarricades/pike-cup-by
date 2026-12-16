@@ -1,146 +1,70 @@
-import { Button, Stack, Text } from '@mantine/core'
-import { Link } from 'react-router-dom'
-import { useMemo } from 'react'
+import { Button, Group, Select, Stack, Text, TextInput } from '@mantine/core'
+import { IconSearch } from '@tabler/icons-react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageTournament } from '../../features/auth/permissions'
-import { formatTournamentDate } from '../../features/tournament/date'
-import { useLeagues, useSegmentsForTournaments, useTournaments } from '../../features/tournament/hooks'
-import { getCompetitionStage, type CompetitionStage } from '../../features/tournament/schedule'
-import type { ScheduleSegment, Tournament } from '../../features/tournament/types'
-import { useNow } from '../../features/tournament/useNow'
-import { EmptyState, PageHeader, SurfaceCard } from '../../ui'
-
-type TournamentRow = {
-  tournament: Tournament
-  stage: CompetitionStage
-}
-
-function segmentsByTournament(rows: ScheduleSegment[]): Map<string, ScheduleSegment[]> {
-  const map = new Map<string, ScheduleSegment[]>()
-  for (const row of rows) {
-    const list = map.get(row.tournament_id) ?? []
-    list.push(row)
-    map.set(row.tournament_id, list)
-  }
-  return map
-}
+import { useLeagues } from '../../features/tournament/hooks'
+import { EmptyState, PageHeader } from '../../ui'
+import { DiscoveryCard, DiscoveryError } from './DiscoveryList'
+import { useDiscovery } from './useDiscovery'
+import { filterDiscovery } from './discovery'
 
 export function ArchiveScreen() {
-  const { data: tournaments = [], isLoading } = useTournaments()
-  const { data: leagues = [] } = useLeagues(false)
-  const leagueNameById = useMemo(() => new Map(leagues.map((league) => [league.id, league.name])), [leagues])
-  const ids = useMemo(() => tournaments.map((tournament) => tournament.id), [tournaments])
-  const { data: segments = [], isSuccess: segmentsReady } = useSegmentsForTournaments(ids)
-  const now = useNow(15_000)
+  const { rows, loading, error, retry } = useDiscovery()
+  const { data: leagues = [], isError: leagueError, refetch } = useLeagues(false)
   const { role } = useAuth()
-  const canManage = canManageTournament(role)
+  const [params, setParams] = useSearchParams()
+  const q = params.get('q') ?? ''
+  const year = params.get('year') ?? ''
+  const series = params.get('series') ?? ''
+  const filtered = filterDiscovery(rows, leagues, { q, year, series })
+  const years = [...new Set(rows.map(({ tournament }) => tournament.event_date.slice(0, 4)))].sort().reverse()
+  const names = new Map(leagues.map(l => [l.id, l.name]))
 
-  const { featured, restOpen, byYear } = useMemo(() => {
-    const byId = segmentsByTournament(segments)
-    const rows: TournamentRow[] = tournaments.map((tournament) => ({
-      tournament,
-      stage: getCompetitionStage(tournament, byId.get(tournament.id) ?? [], now),
-    }))
-    const open = rows.filter((row) => row.stage !== 'completed')
-    const done = rows.filter((row) => row.stage === 'completed')
-    const ranked = [...open].sort((a, b) => {
-      if (a.stage === 'live' && b.stage !== 'live') return -1
-      if (b.stage === 'live' && a.stage !== 'live') return 1
-      return b.tournament.event_date.localeCompare(a.tournament.event_date)
-    })
-    const [current, ...others] = ranked
-    const map = new Map<string, TournamentRow[]>()
-    for (const row of done) {
-      const year = row.tournament.event_date.slice(0, 4)
-      const list = map.get(year) ?? []
-      list.push(row)
-      map.set(year, list)
-    }
-    return {
-      featured: current ?? null,
-      restOpen: others,
-      byYear: [...map.entries()].sort((a, b) => b[0].localeCompare(a[0])),
-    }
-  }, [tournaments, segments, now])
-
-  if (isLoading || (ids.length > 0 && !segmentsReady)) {
-    return (
-      <div className="pc-page">
-        <Text c="dimmed">Загрузка…</Text>
-      </div>
-    )
+  function update(key: string, value: string | null) {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
   }
 
   return (
     <div className="pc-page">
-      <Stack gap="lg">
-        <PageHeader
-          title="Турниры"
-          rightSection={
-            canManage ? (
-              <Button component={Link} to="/staff/tournament?create=1" color="signal" variant="outline" size="sm">
-                Создать
-              </Button>
-            ) : undefined
-          }
-        />
-        <Text size="sm" c="dimmed">
-          Все соревнования платформы — этапы лиг и фестивали.
-        </Text>
-
-        {tournaments.length === 0 ? (
-          <EmptyState title="Турниров пока нет" description="Соревнования появятся здесь после публикации." />
-        ) : (
-          <Stack gap="lg">
-            {featured && (
-              <TournamentCard row={featured} featured leagueName={leagueNameById.get(featured.tournament.league_id ?? '')} />
-            )}
-            {restOpen.map((row) => (
-              <TournamentCard
-                key={row.tournament.id}
-                row={row}
-                leagueName={leagueNameById.get(row.tournament.league_id ?? '')}
-              />
-            ))}
-            {byYear.map(([year, list]) => (
-              <Stack key={year} gap="xs">
-                <Text className="pc-display" size="sm" c="dimmed">
-                  {year}
-                </Text>
-                {list.map((row) => (
-                  <TournamentCard
-                    key={row.tournament.id}
-                    row={row}
-                    leagueName={leagueNameById.get(row.tournament.league_id ?? '')}
-                  />
-                ))}
-              </Stack>
-            ))}
-          </Stack>
+      <Stack gap="md">
+        <PageHeader title="Турниры" order={1} rightSection={
+          canManageTournament(role) && (
+            <Button component={Link} to="/staff/tournament?create=1" variant="outline" size="sm">Создать</Button>
+          )
+        } />
+        <Stack gap="xs">
+          <TextInput type="search" aria-label="Поиск турнира" placeholder="Турнир, водоём или лига"
+            leftSection={<IconSearch size={18} />} value={q} onChange={e => update('q', e.currentTarget.value)} />
+          <Group gap="xs" wrap="nowrap">
+            <Select aria-label="Год" placeholder="Все годы" value={year || null} data={years}
+              style={{ width: '38%', minWidth: 0 }} clearable onChange={v => update('year', v)} />
+            <Select aria-label="Лига или фестивали" placeholder="Лиги и фестивали" clearable value={series || null}
+              style={{ flex: 1, minWidth: 0 }} onChange={v => update('series', v)}
+              data={[{ value: 'festivals', label: 'Фестивали' }, ...leagues.map(l => ({ value: l.id, label: l.name }))]} />
+          </Group>
+          <Group justify="space-between" gap={4}>
+            <Button component={Link} to="/leagues" variant="subtle" color="gray" size="sm">Все лиги</Button>
+            {(q || year || series) && <Button variant="subtle" size="sm" onClick={() => setParams({}, { replace: true })}>Сбросить</Button>}
+          </Group>
+        </Stack>
+        {loading && <Text role="status" c="dimmed">Загружаем турниры…</Text>}
+        {error && <DiscoveryError retry={retry} partial={rows.length > 0} />}
+        {leagueError && <Group gap="xs">
+          <Text size="sm">Не удалось загрузить названия лиг.</Text>
+          <Button size="sm" variant="light" onClick={() => void refetch()}>Повторить</Button>
+        </Group>}
+        {!loading && !error && filtered.length === 0 && (
+          <EmptyState title={rows.length === 0 ? 'Турниров пока нет' : 'Турниры не найдены'}
+            description={rows.length === 0 ? 'Здесь появятся опубликованные соревнования.' : 'Измените запрос или сбросьте фильтры.'} />
         )}
+        <Stack gap="xs">
+          {filtered.map(row => <DiscoveryCard key={row.tournament.id} row={row} league={names.get(row.tournament.league_id ?? '')} />)}
+        </Stack>
       </Stack>
     </div>
-  )
-}
-
-function TournamentCard({
-  row,
-  featured = false,
-  leagueName,
-}: {
-  row: TournamentRow
-  featured?: boolean
-  leagueName?: string
-}) {
-  const { tournament, stage } = row
-  const scope = tournament.league_id ? leagueName ?? 'Лига' : 'Фестиваль'
-  return (
-    <SurfaceCard
-      to={`/tournament/${tournament.id}`}
-      title={tournament.name}
-      stage={stage}
-      featured={featured}
-      lines={[`${formatTournamentDate(tournament.event_date)} · ${tournament.location}`, scope]}
-    />
   )
 }

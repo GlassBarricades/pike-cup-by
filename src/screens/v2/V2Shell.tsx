@@ -1,8 +1,7 @@
-import { Stack } from '@mantine/core'
-import { Navigate, Outlet } from 'react-router-dom'
-import { formatTournamentDate } from '../../features/tournament/date'
-import { useActiveTournament, useTournaments } from '../../features/tournament/hooks'
-import { EmptyState, SurfaceCard } from '../../ui'
+import { Text } from '@mantine/core'
+import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { DiscoveryError } from '../public/DiscoveryList'
+import { useDiscovery } from '../public/useDiscovery'
 
 export function V2Shell() {
   return (
@@ -12,25 +11,13 @@ export function V2Shell() {
   )
 }
 
+// Legacy /live links still open a current event, never a second tournament catalogue.
 export function V2Home() {
-  const { data: tournament, isLoading } = useActiveTournament()
-  const { data: tournaments = [], isLoading: listLoading } = useTournaments()
-  if (isLoading || listLoading) return null
-  if (tournament) return <Navigate to={`/live/t/${tournament.id}/table`} replace />
-  const visible = tournaments.filter((item) => item.status !== 'draft')
-  if (visible.length === 0) {
-    return <EmptyState title="Турниров для обзора нет" description="Когда соревнование опубликуют, день откроется здесь." />
-  }
-  return (
-    <Stack gap="xs">
-      {visible.map((item) => (
-        <SurfaceCard
-          key={item.id}
-          to={`/live/t/${item.id}`}
-          title={item.name}
-          lines={[`${formatTournamentDate(item.event_date)} · ${item.location}`]}
-        />
-      ))}
-    </Stack>
-  )
+  const { rows, loading, resolving, error, retry } = useDiscovery()
+  const { search, hash } = useLocation()
+  if (loading || resolving) return <Text c="dimmed" role="status">Ищем текущий турнир…</Text>
+  if (error && !rows.length) return <DiscoveryError retry={retry} partial={false} />
+  const current = rows.find(row => row.stage === 'live')
+  const pathname = current ? `/live/t/${current.tournament.id}/table` : '/tournament'
+  return <Navigate to={{ pathname, search, hash }} replace />
 }

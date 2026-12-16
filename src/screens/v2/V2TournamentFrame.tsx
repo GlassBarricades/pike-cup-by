@@ -1,85 +1,84 @@
-import { Group, Stack, Text, Title } from '@mantine/core'
-import { NavLink, Outlet } from 'react-router-dom'
-import { defaultMapMode, getFormat, isEntryCatch } from '../../features/tournament/formats'
-import { getCompetitionStage } from '../../features/tournament/schedule'
+import { useEffect } from 'react'
+import { Button, Group, Stack, Text, Title } from '@mantine/core'
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
+import { formatTournamentDate } from '../../features/tournament/date'
 import { useNow } from '../../features/tournament/useNow'
-import { SpectatorRefreshBar } from '../../ui'
+import { getDiscoveryStage } from '../public/discovery'
 import { useV2Tournament } from './context'
+import './spectator.css'
 
-const baseLinks = [
-  { to: '/now', label: 'Сейчас', end: true },
-  { to: '/feed', label: 'Лента', end: true },
-  { to: '/map', label: 'Карта', end: false },
-  { to: '/table', label: 'Таблица', end: false },
-  { to: '/matrix', label: 'Матрица', end: false },
-  { to: '/schedule', label: 'День', end: false },
-  { to: '/teams', label: 'Команды', end: false },
-]
+const sections = [
+  ['table', 'Таблица'],
+  ['matrix', 'Матрица'],
+  ['feed', 'Взвешивания'],
+  ['about', 'О турнире'],
+] as const
 
 export function V2SectionNav() {
-  const { tournament, segments } = useV2Tournament()
-  const now = useNow(5_000)
-  const format = getFormat(tournament)
-  const base = `/live/t/${tournament.id}`
-  const schematicDraft = isEntryCatch(format) && defaultMapMode(format) === 'schematic'
-  const showReview = getCompetitionStage(tournament, segments, now) === 'completed'
-  const links = [
-    ...baseLinks.map((item) =>
-      item.to === '/map' && schematicDraft
-        ? {
-            ...item,
-            hint: 'черновик',
-            title: 'Карта ещё дорабатывается — пока сырое решение',
-          }
-        : item,
-    ),
-    ...(showReview ? [{ to: '/review', label: 'Разбор', end: true }] : []),
-  ]
+  const { tournament } = useV2Tournament()
+  const { pathname } = useLocation()
+  const base = '/live/t/' + tournament.id
+  const section = pathname.slice(base.length + 1).split('/')[0]
   return (
-    <Stack gap="sm">
-      <Title order={3} className="pc-display" lineClamp={2}>
-        {tournament.name}
-      </Title>
-      <Group gap={6} wrap="nowrap" style={{ overflowX: 'auto' }}>
-        {links.map((item) => (
+    <nav className="pc-results-nav" aria-label="Разделы турнира">
+      {sections.map(([key, label]) => {
+        const secondary =
+          (key === 'table' && ['teams', 'team', 'compare'].includes(section)) ||
+          (key === 'about' && section === 'map')
+        return (
           <NavLink
-            key={item.label}
-            to={`${base}${item.to}`}
-            end={item.end}
-            title={'title' in item ? (item.title as string | undefined) : undefined}
-            style={({ isActive }) => ({
-              flex: '0 0 auto',
-              padding: '6px 10px',
-              border: '1px solid var(--pc-line)',
-              background: 'var(--pc-panel)',
-              color: isActive ? 'var(--pc-signal)' : 'inherit',
-              fontWeight: isActive ? 700 : 500,
-              textDecoration: 'none',
-              opacity: 'hint' in item && item.hint ? 0.85 : undefined,
-            })}
+            key={key}
+            to={base + '/' + key}
+            className={({ isActive }) => isActive || secondary ? 'is-selected' : undefined}
           >
-            <Text size="sm" inherit span>
-              {item.label}
-              {'hint' in item && typeof item.hint === 'string' ? (
-                <Text span size="xs" c="dimmed" ml={4} style={{ fontWeight: 600 }}>
-                  {item.hint}
-                </Text>
-              ) : null}
-            </Text>
+            {label}
           </NavLink>
-        ))}
-      </Group>
-    </Stack>
+        )
+      })}
+    </nav>
   )
 }
 
 export function V2TournamentFrame() {
-  const { tournament } = useV2Tournament()
+  const { tournament, segments, refresh, refreshing, refreshFailed, catchesUpdatedAt } = useV2Tournament()
+  const { pathname, search, hash } = useLocation()
+  const navigation = useNavigationType()
+  const member = new URLSearchParams(search).get('member')
+  useEffect(() => {
+    if (!hash && navigation === 'PUSH') window.scrollTo({ top: 0 })
+  }, [pathname, member, hash, navigation])
+  const now = useNow()
+  const stage = getDiscoveryStage(tournament, segments, now)
+  const status = { registration: 'До старта', live: 'Идёт турнир', completed: 'Завершён' }[stage]
+  const time = new Date(catchesUpdatedAt).toLocaleTimeString('ru-RU', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Europe/Minsk',
+  })
   return (
-    <Stack gap="md" pb="calc(5.5rem + env(safe-area-inset-bottom))">
+    <Stack gap="md" className="pc-results">
+      <Stack gap={4}>
+        <Group justify="space-between">
+          <Link to="/tournament">Все турниры</Link>
+          <Text size="sm" fw={600}>{status}</Text>
+        </Group>
+        <Title order={1} className="pc-display" size="h2">{tournament.name}</Title>
+        <Text size="sm" c="dimmed">
+          {[formatTournamentDate(tournament.event_date), tournament.location].filter(Boolean).join(' · ')}
+        </Text>
+      </Stack>
       <V2SectionNav />
+      {((stage === 'live' && catchesUpdatedAt > 0) || refreshFailed) && (
+        <Group gap="xs" justify="space-between" wrap="nowrap">
+          <Text size="sm" role={refreshFailed ? 'alert' : 'status'}>
+            {refreshFailed
+              ? 'Не удалось обновить данные. Показаны сохранённые результаты.'
+              : refreshing ? 'Обновляем…' : 'Взвешивания на ' + time + ' (Минск)'}
+          </Text>
+          <Button size="sm" variant="default" loading={refreshing} onClick={refresh}>
+            {refreshFailed ? 'Повторить' : 'Обновить'}
+          </Button>
+        </Group>
+      )}
       <Outlet />
-      <SpectatorRefreshBar tournamentId={tournament.id} />
     </Stack>
   )
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button, Group, SimpleGrid, Stack, Text } from '@mantine/core'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useSearchParams } from 'react-router-dom'
 import { formatCatchClock } from '../../features/tournament/catchLog'
 import { defaultMapMode, getFormat, isAthleteCatch } from '../../features/tournament/formats'
 import {
@@ -13,11 +13,26 @@ import { gramsLabel, sectorHistory, shoreLeaders, slipRoute, teamAtSector } from
 import type { Tournament, ZoneCode } from '../../features/tournament/types'
 import { EmptyState, LakeBoard, Panel, VenueMapView } from '../../ui'
 import { useV2Tournament } from './context'
+import { useV2Story } from './useV2Race'
+import { hasMap } from './standings'
 
 type Pick = { zone: ZoneCode; sector: number }
 
 export function V2Map() {
-  const { tournament, entries, catches, miniTours, segments, story } = useV2Tournament()
+  const { tournament } = useV2Tournament()
+  const about = '/live/t/' + tournament.id + '/about'
+  if (!hasMap(tournament)) return <Navigate to={about} replace />
+  return (
+    <Stack gap="sm">
+      <Link to={about}>К информации о турнире</Link>
+      <VenueMapView venueMap={tournament.venue_map} height="min(60vh, 500px)" />
+    </Stack>
+  )
+}
+
+// Not routed: retain the experimental sector overlays separately from the published venue map.
+export function V2MapPrototype() {
+  const { tournament, entries, catches, miniTours, segments, story } = useV2Story()
   const format = getFormat(tournament)
   const useGeo =
     isAthleteCatch(format) ||
@@ -41,7 +56,7 @@ export function V2Map() {
 }
 
 function V2GeoMap() {
-  const { tournament, entries, catches, miniTours, story, draws } = useV2Tournament()
+  const { tournament, entries, catches, miniTours, story, draws } = useV2Story()
   const [zoneFilter, setZoneFilter] = useState<ZoneCode | 'all'>('all')
   const slot = story.clock ?? story.closedWindow?.slot ?? null
   const zonesOnly = Boolean(tournament.draw_zones_only)
@@ -188,7 +203,7 @@ function V2SchematicMap({
   catches: ReturnType<typeof useV2Tournament>['catches']
   miniTours: ReturnType<typeof useV2Tournament>['miniTours']
   segments: ReturnType<typeof useV2Tournament>['segments']
-  story: ReturnType<typeof useV2Tournament>['story']
+  story: ReturnType<typeof useV2Story>['story']
 }) {
   const [params] = useSearchParams()
   const queryZone = params.get('zone')

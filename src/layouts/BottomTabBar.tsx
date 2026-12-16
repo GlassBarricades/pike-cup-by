@@ -1,18 +1,16 @@
 import { Box, Text, UnstyledButton } from '@mantine/core'
-import { NavLink as RouterNavLink, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
-import { useShowLiveNav } from '../features/tournament/hooks'
 import { getNavItems, isNavActive } from './navItems'
 
 export function BottomTabBar() {
     const { pathname } = useLocation()
-    const { role } = useAuth()
-    const live = useShowLiveNav()
-    const items = getNavItems(role, { live })
+    const { role, user } = useAuth()
+    const items = getNavItems(role, Boolean(user))
 
     return (
         <Box
-            component="nav"
+            component="nav" aria-label="Основная навигация"
             style={{
                 display: 'grid',
                 gridTemplateColumns: `repeat(${items.length}, 1fr)`,
@@ -22,16 +20,15 @@ export function BottomTabBar() {
                 paddingBottom: 'env(safe-area-inset-bottom)',
             }}
         >
-            {items.map(({ to, label, icon: Icon, accent, pulse }) => {
+            {items.map(({ to, label, icon: Icon, accent }) => {
                 const active = isNavActive(pathname, to)
                 const marked = Boolean(accent)
-                const pulsing = Boolean(pulse)
                 return (
                     <UnstyledButton
                         key={to}
-                        component={RouterNavLink}
+                        component={Link}
                         to={to}
-                        className={pulsing ? 'pc-nav-live' : undefined}
+                        aria-current={active ? 'page' : undefined}
                         style={{
                             display: 'flex',
                             flexDirection: 'column',
@@ -39,19 +36,16 @@ export function BottomTabBar() {
                             justifyContent: 'center',
                             gap: 2,
                             minHeight: 56,
-                            color: pulsing ? 'var(--pc-live)' : active || marked ? '#fff' : 'var(--pc-muted)',
-                            background: pulsing
-                                ? active
-                                    ? 'color-mix(in srgb, var(--pc-live) 14%, transparent)'
-                                    : 'transparent'
-                                : marked
-                                  ? 'var(--pc-signal)'
-                                  : 'transparent',
+                            color: marked ? '#fff' : active ? 'var(--pc-text)' : 'var(--pc-muted)',
+                            background: marked
+                                ? 'var(--pc-signal)'
+                                : active ? 'color-mix(in srgb, var(--pc-signal) 12%, transparent)' : 'transparent',
+                            borderTop: active ? '2px solid var(--pc-signal)' : '2px solid transparent',
                             textDecoration: 'none',
                         }}
                     >
-                        <Icon size={22} stroke={active || marked || pulsing ? 2 : 1.75} />
-                        <Text size="xs" fw={active || marked || pulsing ? 700 : 500} className="pc-display" style={{ fontSize: 11 }}>
+                        <Icon size={22} stroke={active || marked ? 2 : 1.75} />
+                        <Text size="xs" fw={active || marked ? 700 : 500} className="pc-display" style={{ fontSize: items.length > 4 ? 11 : 13 }}>
                             {label}
                         </Text>
                     </UnstyledButton>

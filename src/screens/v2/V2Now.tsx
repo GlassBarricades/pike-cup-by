@@ -16,13 +16,14 @@ import { slipSector } from '../../features/tournament/slips'
 import type { ZoneCode } from '../../features/tournament/types'
 import { useRulesSeen } from '../../features/tournament/v2Store'
 import { PhaseClock, Panel } from '../../ui'
-import { useV2Tournament, type V2TournamentValue } from './context'
+import { type V2TournamentValue } from './context'
+import { useV2Story } from './useV2Race'
 import { RulesComic } from './RulesComic'
 
 type ZoneFilter = 'all' | ZoneCode
 
 export function V2Now() {
-  const { tournament, entries, story, results } = useV2Tournament()
+  const { tournament, entries, story, results } = useV2Story()
   const format = getFormat(tournament)
   const showAthleteBoard = hasIndividualStandings(format) && results.engine === 'individual'
   const cheer = useCheer(tournament.id)
@@ -335,7 +336,7 @@ function CheerStrip({
   tournamentId,
 }: {
   entries: V2TournamentValue['entries']
-  story: V2TournamentValue['story']
+  story: ReturnType<typeof useV2Story>['story']
   cheer: { entryIds: string[]; primaryId: string | null }
   tournamentId: string
 }) {
@@ -429,7 +430,7 @@ function MoverList({
 }
 
 function ZeroList() {
-  const { tournament, story } = useV2Tournament()
+  const { tournament, story } = useV2Story()
   const zeros = story.matrix.flatMap((row) =>
     row.cells.flatMap((cell, index) => {
       const slot = story.slots[index]
