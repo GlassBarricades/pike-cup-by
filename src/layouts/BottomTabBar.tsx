@@ -39,10 +39,8 @@ export function BottomTabBar() {
                             minWidth: 0,
                             paddingInline: 2,
                             textAlign: 'center',
-                            color: marked ? '#fff' : active ? 'var(--pc-text)' : 'var(--pc-muted)',
-                            background: marked
-                                ? 'var(--pc-signal)'
-                                : active ? 'color-mix(in srgb, var(--pc-signal) 12%, transparent)' : 'transparent',
+                            color: active ? 'var(--pc-text)' : 'var(--pc-muted)',
+                            background: 'transparent',
                             borderTop: active ? '2px solid var(--pc-signal)' : '2px solid transparent',
                             textDecoration: 'none',
                         }}
