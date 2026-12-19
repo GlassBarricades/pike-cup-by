@@ -1,4 +1,4 @@
-import { Button, Group, Stack, Text } from '@mantine/core'
+import { Button, Group, Stack, Text, useComputedColorScheme } from '@mantine/core'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { canManageRoles, isStaff, roleLabel } from '../../features/auth/permissions'
@@ -6,6 +6,7 @@ import { PageHero, Panel } from '../../ui'
 
 export function ProfileScreen() {
     const { user, profile, role, signOut } = useAuth()
+    const colorScheme = useComputedColorScheme('dark')
 
     return (
         <div className="pc-page pc-page--narrow">
@@ -56,7 +57,7 @@ export function ProfileScreen() {
                     )}
                 </Group>
 
-                <Button color="gray" variant="light" onClick={() => void signOut()}>
+                <Button color={colorScheme === 'light' ? 'signal' : 'gray'} variant="light" onClick={() => void signOut()}>
                     Выйти
                 </Button>
             </Stack>

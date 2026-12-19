@@ -1,7 +1,7 @@
-import { createTheme, type MantineColorsTuple } from '@mantine/core'
+import { createTheme, virtualColor, type MantineColorsTuple } from '@mantine/core'
 
 /** Сигнальный оранжевый — акцент live / CTA */
-const signal: MantineColorsTuple = [
+const signalDark: MantineColorsTuple = [
   '#fff4f0',
   '#ffe4d9',
   '#ffc4ad',
@@ -12,6 +12,19 @@ const signal: MantineColorsTuple = [
   '#c2380c',
   '#9e2d0a',
   '#7a2208',
+]
+
+const signalLight: MantineColorsTuple = [
+  '#e5f4f4',
+  '#cce8e8',
+  '#a6d5d6',
+  '#7fc1c3',
+  '#59aeb0',
+  '#37989b',
+  '#126c70',
+  '#0f5d61',
+  '#0c4c50',
+  '#083c40',
 ]
 
 /** Зона A — холодный синий */
@@ -65,18 +78,17 @@ export const theme = createTheme({
   },
   defaultRadius: 2,
   colors: {
-    signal,
+    signalDark,
+    signalLight,
+    signal: virtualColor({ name: 'signal', light: 'signalLight', dark: 'signalDark' }),
     zoneA,
     zoneB,
     graphite,
     // legacy aliases during migration of any leftover color= props
-    depth: signal,
-    lake: signal,
+    depth: virtualColor({ name: 'depth', light: 'signalLight', dark: 'signalDark' }),
+    lake: virtualColor({ name: 'lake', light: 'signalLight', dark: 'signalDark' }),
     reed: zoneB,
-    lure: signal,
-  },
-  other: {
-    brandAccent: '#FF5A1F',
+    lure: virtualColor({ name: 'lure', light: 'signalLight', dark: 'signalDark' }),
   },
   components: {
     Button: {
