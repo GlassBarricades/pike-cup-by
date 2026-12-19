@@ -288,6 +288,27 @@ const BOOR_DAY_SCHEDULE: ScheduleSeedRow[] = [
   { key: 'awards', title: 'Построение, награждение, закрытие', sort_order: 110, startHour: 19, startMin: 30, endHour: 20, endMin: 30 },
 ]
 
+/** Poseidon Cup: 2 tours × 1 mini @ 150 min, zones only, 90 min break. */
+const POSEIDON_DAY_SCHEDULE: ScheduleSeedRow[] = [
+  { key: 'registration', title: 'Регистрация, жеребьёвка', sort_order: 10, startHour: 7, startMin: 30, endHour: 8, endMin: 50 },
+  { key: 'opening', title: 'Построение, выступление оргкомитета', sort_order: 20, startHour: 8, startMin: 50, endHour: 9, endMin: 10 },
+  { key: 'to_t1', title: 'Выход на I тур', sort_order: 30, startHour: 9, startMin: 10, endHour: 9, endMin: 30, windowKind: 'move', moveTour: 1, moveMini: 1 },
+  { key: 'tour1_mt1', title: 'I тур', sort_order: 40, startHour: 9, startMin: 30, endHour: 12, endMin: 0, tour: 1, mini: 1, windowKind: 'fishing' },
+  { key: 'break', title: 'Перерыв', sort_order: 50, startHour: 12, startMin: 0, endHour: 13, endMin: 30, windowKind: 'move', moveTour: 2, moveMini: 1 },
+  { key: 'tour2_mt1', title: 'II тур', sort_order: 60, startHour: 13, startMin: 30, endHour: 16, endMin: 0, tour: 2, mini: 1, windowKind: 'fishing' },
+  { key: 'scoring', title: 'Подсчёт результатов', sort_order: 70, startHour: 16, startMin: 0, endHour: 16, endMin: 30 },
+  { key: 'awards', title: 'Награждение победителей', sort_order: 80, startHour: 16, startMin: 30, endHour: 17, endMin: 0 },
+]
+
+function isPoseidonScheduleFormat(format: TournamentFormat): boolean {
+  return (
+    !isPikecup(format) &&
+    format.structure.tours.length === 2 &&
+    format.structure.tours.every((t) => t.minis === 1) &&
+    format.setup.scheduleTemplate.fishingMinutes === 150
+  )
+}
+
 function minskIso(eventDate: string, hour: number, minute: number): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${eventDate}T${pad(hour)}:${pad(minute)}:00+03:00`
@@ -306,9 +327,12 @@ function minskClock(iso: string): { hour: number; minute: number } {
 }
 
 function scheduleTemplateForFormat(format: TournamentFormat): ScheduleSeedRow[] {
-  // Prefer exact historical templates for the two system presets (timing fidelity).
+  // Prefer exact historical templates for system presets (timing fidelity).
   if (isPikecup(format) && format.structure.tours.every((t) => t.minis === 5) && format.structure.tours.length === 2) {
     return DEFAULT_DAY_SCHEDULE
+  }
+  if (isPoseidonScheduleFormat(format)) {
+    return POSEIDON_DAY_SCHEDULE
   }
   if (
     !isPikecup(format) &&
@@ -399,6 +423,43 @@ export async function seedScheduleFromFormat(
 /** @deprecated используйте seedScheduleFromFormat */
 export async function seedDefaultSchedule(tournamentId: string, eventDate: string): Promise<void> {
   await seedScheduleFromFormat(tournamentId, eventDate, PIKECUP_FORMAT)
+}
+
+/**
+ * Wipe schedule + mini-tours and seed again from the current format.
+ * Blocked when the tournament already has catches.
+ */
+export async function replaceScheduleFromFormat(
+  tournamentId: string,
+  eventDate: string,
+  format: TournamentFormat,
+): Promise<void> {
+  const { count, error: catchError } = await supabase
+    .from('catches')
+    .select('id', { count: 'exact', head: true })
+    .eq('tournament_id', tournamentId)
+  if (catchError) throw catchError
+  if ((count ?? 0) > 0) {
+    throw new Error('Нельзя пересоздать расписание: уже есть уловы')
+  }
+
+  const { error: miniError } = await supabase.from('mini_tours').delete().eq('tournament_id', tournamentId)
+  if (miniError) throw miniError
+
+  const { error: segError } = await supabase.from('schedule_segments').delete().eq('tournament_id', tournamentId)
+  if (segError) throw segError
+
+  const { error: opsError } = await supabase
+    .from('tournaments')
+    .update({
+      schedule_delay_minutes: 0,
+      schedule_paused_at: null,
+      live_phase_override: null,
+    })
+    .eq('id', tournamentId)
+  if (opsError) throw opsError
+
+  await seedScheduleFromFormat(tournamentId, eventDate, format)
 }
 
 export async function createTournament(input: {
@@ -1658,11 +1719,23 @@ export async function updateScheduleOps(
   if (error) throw error
 }
 
-const FISHING_KEY_LIST = new Set<string>(FISHING_KEYS)
-
-/** Переписывает границы дня. Мини-туры и уловы не трогает. Сдвиг, пауза и override сбрасываются. */
-export async function saveScheduleDraft(tournamentId: string, rows: ScheduleWriteRow[]): Promise<void> {
+/** Переписывает границы дня. Сдвиг, пауза и override сбрасываются.
+ *  Лишние окна (в т.ч. устаревшие мини-туры вне формата) удаляются вместе с mini_tours.
+ *  `protectedFishingKeys` — ключи ловли текущего формата; их нельзя выкинуть из черновика. */
+export async function saveScheduleDraft(
+  tournamentId: string,
+  rows: ScheduleWriteRow[],
+  protectedFishingKeys: string[] = FISHING_KEYS,
+): Promise<void> {
   const keepIds = new Set(rows.flatMap((row) => (row.id ? [row.id] : [])))
+  const draftKeys = new Set(rows.map((row) => row.key))
+  const protectedKeys = new Set(protectedFishingKeys)
+
+  for (const key of protectedKeys) {
+    if (!draftKeys.has(key)) {
+      throw new Error(`В расписании должно остаться окно ловли «${key}»`)
+    }
+  }
 
   for (const row of rows) {
     if (!row.id) continue
@@ -1687,9 +1760,11 @@ export async function saveScheduleDraft(tournamentId: string, rows: ScheduleWrit
     .eq('tournament_id', tournamentId)
   if (listError) throw listError
   const removeIds = (existing ?? [])
-    .filter((row) => !keepIds.has(row.id as string) && !FISHING_KEY_LIST.has(row.key as string))
+    .filter((row) => !keepIds.has(row.id as string))
     .map((row) => row.id as string)
   if (removeIds.length > 0) {
+    const { error: miniDelError } = await supabase.from('mini_tours').delete().in('segment_id', removeIds)
+    if (miniDelError) throw miniDelError
     const { error } = await supabase.from('schedule_segments').delete().in('id', removeIds)
     if (error) throw error
   }

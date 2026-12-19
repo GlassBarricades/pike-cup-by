@@ -21,6 +21,7 @@ import {
   cloneFormat,
   FORMAT_PRESETS,
   formatSummary,
+  mergeFormatPresetSelectOptions,
   type TournamentFormat,
 } from '../../features/tournament/formats'
 import { slugifyLeagueName } from '../../features/tournament/leagueLabels'
@@ -44,18 +45,10 @@ export function FormatEditPanel({ tournament }: { tournament: Tournament }) {
   const [newPresetName, setNewPresetName] = useState('')
   const [newPresetSlug, setNewPresetSlug] = useState('')
 
-  const presetOptions = useMemo(() => {
-    if (dbPresets.length > 0) {
-      return [
-        ...dbPresets.map((p) => ({ value: p.id, label: p.name })),
-        { value: CUSTOM, label: 'Свой' },
-      ]
-    }
-    return [
-      ...FORMAT_PRESETS.map((p) => ({ value: p.id, label: p.label })),
-      { value: CUSTOM, label: 'Свой' },
-    ]
-  }, [dbPresets])
+  const presetOptions = useMemo(
+    () => [...mergeFormatPresetSelectOptions(dbPresets), { value: CUSTOM, label: 'Свой' }],
+    [dbPresets],
+  )
 
   const selectedDbPreset = useMemo(
     () => dbPresets.find((p) => p.id === presetId) ?? null,

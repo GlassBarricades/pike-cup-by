@@ -29,7 +29,9 @@ export type {
 export {
   PIKECUP_FORMAT,
   BOOR_INDIVIDUAL_TEAM_FORMAT,
+  POSEIDON_CUP_FORMAT,
   FORMAT_PRESETS,
+  mergeFormatPresetSelectOptions,
   cloneFormat,
   type FormatPresetId,
 } from './presets'

@@ -8,6 +8,7 @@ import {
   createTournament,
   deleteTournament,
   fetchTournamentRulesContent,
+  replaceScheduleFromFormat,
   restartTournament,
   updateScheduleOps,
   updateTournamentMeta,
@@ -17,6 +18,7 @@ import {
   invalidateTournamentCard,
   invalidateTournamentLists,
   tournamentKeys,
+  useCatches,
   useDefaultLeague,
   useLeagues,
   useSegments,
@@ -44,6 +46,7 @@ import {
   cloneFormat,
   defaultFormatForLeague,
   FORMAT_PRESETS,
+  mergeFormatPresetSelectOptions,
   getFormat,
   legacyDrawMode,
   type TournamentFormat,
@@ -415,12 +418,10 @@ function CreateTournamentForm({
   const [format, setFormat] = useState<TournamentFormat>(BOOR_INDIVIDUAL_TEAM_FORMAT)
   const [formatPresetId, setFormatPresetId] = useState<string | null>(null)
 
-  const formatSelectData = useMemo(() => {
-    if (dbPresets.length > 0) {
-      return dbPresets.map((p) => ({ value: p.id, label: p.name }))
-    }
-    return FORMAT_PRESETS.map((p) => ({ value: p.id, label: p.label }))
-  }, [dbPresets])
+  const formatSelectData = useMemo(
+    () => mergeFormatPresetSelectOptions(dbPresets),
+    [dbPresets],
+  )
 
   useEffect(() => {
     if (newLeagueId !== null) return
@@ -461,7 +462,8 @@ function CreateTournamentForm({
     const code = FORMAT_PRESETS.find((p) => p.id === id)
     if (code) {
       setFormat(cloneFormat(code.format))
-      setFormatPresetId(null)
+      // Code preset id for Select; create only stores UUID when present in DB.
+      setFormatPresetId(code.id)
     }
   }
 
@@ -491,7 +493,8 @@ function CreateTournamentForm({
         status: newStatus,
         leagueId: !newLeagueId || newLeagueId === FESTIVAL_VALUE ? null : newLeagueId,
         format: formatPayload,
-        formatPresetId: dbPresets.length > 0 ? formatPresetId : null,
+        formatPresetId:
+          formatPresetId && dbPresets.some((p) => p.id === formatPresetId) ? formatPresetId : null,
         organizers: newOrganizers
           .split(',')
           .map((s) => s.trim())
@@ -553,11 +556,8 @@ function CreateTournamentForm({
             data={formatSelectData}
             value={
               formatPresetId ??
-              (dbPresets.length > 0
-                ? null
-                : (FORMAT_PRESETS.find((p) => JSON.stringify(p.format) === JSON.stringify(format))?.id ??
-                  FORMAT_PRESETS[0]?.id ??
-                  null))
+              FORMAT_PRESETS.find((p) => JSON.stringify(p.format) === JSON.stringify(format))?.id ??
+              null
             }
             onChange={(v) => v && applyFormatPreset(v)}
             searchable
@@ -576,7 +576,7 @@ function CreateTournamentForm({
           />
           <Checkbox
             label="Создать типовое расписание и мини-туры"
-            description="Шаблон зависит от формата (PikeCup или БООР)."
+            description="Шаблон зависит от выбранного формата."
             checked={withSchedule}
             onChange={(e) => setWithSchedule(e.currentTarget.checked)}
           />
@@ -621,6 +621,19 @@ function ScheduleTab({
   ready: boolean
 }) {
   const closed = useTournamentDayClosed()
+  const queryClient = useQueryClient()
+  const format = getFormat(tournament)
+  const { data: catches = [] } = useCatches(tournament.id)
+  const canReseed = catches.length === 0 && !closed
+
+  const reseedMutation = useMutation({
+    mutationFn: () => replaceScheduleFromFormat(tournament.id, tournament.event_date, format),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: tournamentKeys.segments(tournament.id) })
+      await queryClient.invalidateQueries({ queryKey: tournamentKeys.miniTours(tournament.id) })
+      await invalidateTournamentCard(queryClient, tournament.id)
+    },
+  })
 
   if (!ready) {
     return <Text c="dimmed">Загрузка расписания…</Text>
@@ -634,11 +647,51 @@ function ScheduleTab({
         <Timeline segments={segments} delayMinutes={tournament.schedule_delay_minutes} />
       </div>
       <ScheduleOps tournament={tournament} segments={segments} closed={closed} />
-      {fishingScheduleReady(segments, getFormat(tournament)) ? (
-        <ScheduleEditor tournamentId={tournament.id} segments={segments} disabled={closed} />
+      <Panel>
+        <Stack gap="sm">
+          <SectionTitle>Пересоздать из формата</SectionTitle>
+          <Text size="sm" c="dimmed">
+            Собирает расписание и мини-туры заново по текущему формату (для Poseidon — 2 тура по 150 мин).
+            Доступно только пока нет уловов.
+          </Text>
+          <Group>
+            <Button
+              variant="light"
+              color="signal"
+              disabled={!canReseed}
+              loading={reseedMutation.isPending}
+              onClick={() => {
+                if (
+                  !window.confirm(
+                    'Пересоздать расписание из формата? Текущие окна дня и мини-туры будут заменены.',
+                  )
+                ) {
+                  return
+                }
+                reseedMutation.mutate()
+              }}
+            >
+              Пересоздать расписание
+            </Button>
+          </Group>
+          {reseedMutation.isError ? (
+            <Text c="red" size="sm">
+              {(reseedMutation.error as Error).message}
+            </Text>
+          ) : null}
+        </Stack>
+      </Panel>
+      {fishingScheduleReady(segments, format) ? (
+        <ScheduleEditor
+          tournamentId={tournament.id}
+          segments={segments}
+          format={format}
+          disabled={closed}
+        />
       ) : (
         <Text size="sm" c="dimmed">
           Это расписание нельзя править как день соревнования: в нём нет полного набора мини-туров.
+          Пересоздайте расписание из формата выше.
         </Text>
       )}
     </Stack>

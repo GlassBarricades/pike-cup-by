@@ -2,6 +2,7 @@ import { Button, Group, NumberInput, Stack, Text, TextInput } from '@mantine/cor
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { saveScheduleDraft } from '../../features/tournament/api'
+import { fishingKeys, type TournamentFormat } from '../../features/tournament/formats'
 import { invalidateTournamentCard, tournamentKeys } from '../../features/tournament/hooks'
 import { formatTime } from '../../features/tournament/schedule'
 import {
@@ -38,29 +39,33 @@ function kindLabel(kind: ScheduleDraft['rows'][number]['kind']): string {
 export function ScheduleEditor({
   tournamentId,
   segments,
+  format,
   disabled = false,
 }: {
   tournamentId: string
   segments: ScheduleSegment[]
+  format: TournamentFormat
   disabled?: boolean
 }) {
   const queryClient = useQueryClient()
-  const signature = segmentSignature(segments)
+  const signature = `${segmentSignature(segments)}|${fishingKeys(format).join(',')}`
   const [seen, setSeen] = useState(signature)
-  const [draft, setDraft] = useState<ScheduleDraft>(() => draftFromSegments(segments))
+  const [draft, setDraft] = useState<ScheduleDraft>(() => draftFromSegments(segments, format))
   if (seen !== signature) {
     setSeen(signature)
-    setDraft(draftFromSegments(segments))
+    setDraft(draftFromSegments(segments, format))
   }
 
   const bounds = rowBounds(draft)
+  const protectedKeys = fishingKeys(format)
   const mutation = useMutation({
-    mutationFn: () => saveScheduleDraft(tournamentId, toWriteRows(draft)),
+    mutationFn: () => saveScheduleDraft(tournamentId, toWriteRows(draft), protectedKeys),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: tournamentKeys.segments(tournamentId) })
       await invalidateTournamentCard(queryClient, tournamentId)
       await queryClient.invalidateQueries({ queryKey: ['tournament', 'active'] })
       await queryClient.invalidateQueries({ queryKey: ['tournaments'] })
+      await queryClient.invalidateQueries({ queryKey: tournamentKeys.miniTours(tournamentId) })
     },
   })
 
@@ -69,7 +74,7 @@ export function ScheduleEditor({
       <Stack gap="md">
         <SectionTitle>Расписание дня</SectionTitle>
         <Text size="sm" c="dimmed">
-          Уловы останутся. Сдвиг и пауза сбросятся.
+          Уловы останутся. Сдвиг и пауза сбросятся. Лишние мини-туры вне формата можно убрать.
         </Text>
         <Group align="flex-end" wrap="wrap">
           <TextInput

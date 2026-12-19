@@ -16,6 +16,7 @@ import {
   FORMAT_PRESETS,
   formatSummary,
   PIKECUP_FORMAT,
+  POSEIDON_CUP_FORMAT,
   parseFormatStrict,
   type TournamentFormat,
 } from '../../features/tournament/formats'
@@ -26,12 +27,14 @@ import { FormatSettingsFields } from './FormatSettingsFields'
 const TEMPLATE_OPTIONS = [
   { value: 'pikecup', label: 'От PikeCup' },
   { value: 'boor_individual', label: 'От Западного Кордона (БООР)' },
+  { value: 'poseidon_cup', label: 'От Poseidon Cup' },
   { value: 'blank', label: 'От пустого (как Кордон)' },
 ]
 
 function templateFormat(id: string): TournamentFormat {
   if (id === 'pikecup') return cloneFormat(PIKECUP_FORMAT)
   if (id === 'boor_individual') return cloneFormat(BOOR_INDIVIDUAL_TEAM_FORMAT)
+  if (id === 'poseidon_cup') return cloneFormat(POSEIDON_CUP_FORMAT)
   const code = FORMAT_PRESETS.find((p) => p.id === id)
   return cloneFormat(code?.format ?? BOOR_INDIVIDUAL_TEAM_FORMAT)
 }

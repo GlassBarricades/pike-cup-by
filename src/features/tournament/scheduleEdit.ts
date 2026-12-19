@@ -74,9 +74,11 @@ function minutesBetween(startIso: string, endIso: string): number {
 }
 
 function rowFromSegment(segment: ScheduleSegment, format: TournamentFormat = PIKECUP_FORMAT): ScheduleDraftRow {
-  const locked = new Set(keysFromFormat(format))
-  const lockedFishing = locked.has(segment.key) || Boolean(fishingSlot(segment.key) && segment.window_kind === 'fishing')
-  const kind: DraftKind = lockedFishing ? 'fishing' : segment.window_kind === 'move' ? 'move' : 'stage'
+  const required = new Set(keysFromFormat(format))
+  const isFishing = segment.window_kind === 'fishing' || Boolean(fishingSlot(segment.key))
+  /** Only format-required fishing windows stay undeletable; orphan minis can be removed. */
+  const lockedFishing = required.has(segment.key) && isFishing
+  const kind: DraftKind = isFishing ? 'fishing' : segment.window_kind === 'move' ? 'move' : 'stage'
   return {
     id: segment.id,
     key: segment.key,
